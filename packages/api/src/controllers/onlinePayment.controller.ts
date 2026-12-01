@@ -565,8 +565,9 @@ export const listOnlineSales = asyncHandler(async (req: Request, res: Response) 
   }
 
   if (endDate) {
+    // Igual que en el historial de ventas: sin la hora se perdería el último día.
     whereConditions.push(`os.payment_date <= $${paramIndex}`);
-    queryParams.push(endDate);
+    queryParams.push(`${endDate} 23:59:59`);
     paramIndex++;
   }
 

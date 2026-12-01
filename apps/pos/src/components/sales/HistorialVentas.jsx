@@ -60,13 +60,17 @@ export default function HistorialVentas() {
     weekAmount: 0,
     averageSale: 0
   });
+  // Estos nombres van tal cual a la query del API, que lee las fechas como
+  // start_date / end_date. Escritos en camelCase los ignoraba en silencio y
+  // el historial salía sin filtrar.
   const [filters, setFilters] = useState({
-    startDate: '',
-    endDate: '',
+    start_date: '',
+    end_date: '',
     payment_method: '',
     page: 1,
     limit: 20
   });
+  const [totalVentas, setTotalVentas] = useState(0);
   const [selectedSale, setSelectedSale] = useState(null);
   const [showModal, setShowModal] = useState(false);
 
@@ -80,6 +84,7 @@ export default function HistorialVentas() {
     try {
       const response = await salesService.getSales(filters);
       setSales(response.sales);
+      setTotalVentas(response.total || 0);
     } catch (error) {
       console.error('Error al cargar ventas:', error);
     } finally {
@@ -132,7 +137,8 @@ export default function HistorialVentas() {
         </div>
         <div className="bg-white p-4 rounded-lg shadow">
           <p className="text-sm text-gray-600">Total Ventas</p>
-          <p className="text-2xl font-bold text-gray-900">{sales.length}</p>
+          <p className="text-2xl font-bold text-gray-900">{totalVentas}</p>
+          <p className="text-xs text-gray-500">con los filtros actuales</p>
         </div>
       </div>
 
@@ -146,8 +152,8 @@ export default function HistorialVentas() {
             </label>
             <input
               type="date"
-              value={filters.startDate}
-              onChange={(e) => handleFilterChange('startDate', e.target.value)}
+              value={filters.start_date}
+              onChange={(e) => handleFilterChange('start_date', e.target.value)}
               className="w-full p-2 border border-gray-300 rounded"
             />
           </div>
@@ -157,8 +163,8 @@ export default function HistorialVentas() {
             </label>
             <input
               type="date"
-              value={filters.endDate}
-              onChange={(e) => handleFilterChange('endDate', e.target.value)}
+              value={filters.end_date}
+              onChange={(e) => handleFilterChange('end_date', e.target.value)}
               className="w-full p-2 border border-gray-300 rounded"
             />
           </div>
@@ -181,8 +187,8 @@ export default function HistorialVentas() {
           <div className="flex items-end">
             <button
               onClick={() => setFilters({
-                startDate: '',
-                endDate: '',
+                start_date: '',
+                end_date: '',
                 payment_method: '',
                 page: 1,
                 limit: 20
@@ -274,6 +280,38 @@ export default function HistorialVentas() {
             )}
           </tbody>
         </table>
+
+        {totalVentas > 0 && (
+          <div className="flex items-center justify-between px-6 py-3 bg-gray-50 border-t border-gray-200">
+            <p className="text-sm text-gray-600">
+              Mostrando{' '}
+              <span className="font-medium">
+                {(filters.page - 1) * filters.limit + 1}&ndash;
+                {Math.min(filters.page * filters.limit, totalVentas)}
+              </span>{' '}
+              de <span className="font-medium">{totalVentas}</span> ventas
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setFilters({ ...filters, page: filters.page - 1 })}
+                disabled={filters.page <= 1 || loading}
+                className="px-3 py-1 border border-gray-300 rounded text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-white"
+              >
+                &larr; Anteriores
+              </button>
+              <span className="text-sm text-gray-600">
+                P&aacute;gina {filters.page} de {Math.max(1, Math.ceil(totalVentas / filters.limit))}
+              </span>
+              <button
+                onClick={() => setFilters({ ...filters, page: filters.page + 1 })}
+                disabled={filters.page * filters.limit >= totalVentas || loading}
+                className="px-3 py-1 border border-gray-300 rounded text-sm disabled:opacity-40 disabled:cursor-not-allowed hover:bg-white"
+              >
+                Siguientes &rarr;
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Modal de detalles */}
