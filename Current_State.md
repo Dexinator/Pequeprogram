@@ -3841,3 +3841,98 @@ Al verificar el despliegue a producción salió que `/api/health` respondía **4
 - Público a propósito: un chequeo que pide credenciales no sirve para monitoreo. Por eso responde lo mínimo y **nunca** la versión del motor, el nombre de la base ni la cadena de conexión.
 
 **Verificado los tres estados en local:** 200 con la base arriba; 503 con `database: "error"` deteniendo `entrepeques-db-dev`; y vuelta a 200 al arrancarla de nuevo. El CLAUDE.md quedó corregido: documenta el endpoint y lo que significan sus dos códigos.
+
+---
+
+## Ajustes al POS pedidos en el documento de Pablo (24 de noviembre de 2026)
+
+Pablo mandó el documento *"Mejoras sistema septiembre26"* con siete ajustes al POS que quiere **antes** de empezar los reportes. Van resueltos los tres primeros que tocan lo que se ve en el mostrador; los demás (conteo de artículos escaneados, filtros por característica, fecha de ingreso en el listado, instalación en la segunda máquina) siguen pendientes.
+
+### 1. El detalle de venta traía renglones ajenos
+
+*"En el historial de ventas, al ver el detalle no muestra bien lo que se vendió."* Eran dos problemas distintos en el mismo renglón.
+
+**El join estaba mal armado.** `SalesService.getSale` unía los artículos valuados comparando el SKU con el prefijo de la subcategoría:
+
+```sql
+LEFT JOIN valuation_items vi ON i.id LIKE CONCAT(
+  (SELECT sku FROM subcategories WHERE id = vi.subcategory_id), '%')
+```
+
+Eso devuelve un renglón por **cada** artículo de la misma subcategoría, con datos de piezas que no se vendieron. Medido contra la base local: la venta 288 (2 piezas reales) salía con **105 renglones**, la 148 (1 pieza) con 92, la 249 (2) con 46. Ya corregido a `i.valuation_item_id = vi.id`, que es la llave real; verificado que **todas** las ventas de la base local devuelven exactamente su número de renglones. El ticket impreso (`ticket.service.ts`) siempre hizo el join correcto, y por eso el papel salía bien y la pantalla no.
+
+**La tabla imprimía solo el SKU.** `HistorialVentas.jsx` mostraba `{item.inventario_id}` y nada más. Ahora el API manda en cada renglón la misma `description` que lleva el ticket y la pantalla la muestra con el SKU debajo en letra chica.
+
+### 4. Las etiquetas y tickets de ropa ya dicen la prenda
+
+*"En ropa, que la etiqueta diga 'Sudadera' y no 'Niña arriba de cintura', ya que a la gente le cuesta identificar lo que compró."*
+
+No hizo falta capturar nada nuevo: el formulario de ropa ya guarda la prenda en `features.tipo` (`"Mameluco"`, `"Pants"`, `"Abrigo"`, `"Playera/Blusa Mcorta"`). Lo que pasaba es que `buildProductDescription()` siempre encabezaba con el nombre de la subcategoría, y en las subcategorías de ropa la única característica marcada como `offer_print` es `modelo`, que el formulario de ropa no llena — así que la descripción quedaba literalmente en "Niña arriba de cintura".
+
+Ahora `buildProductDescription` recibe `isClothing` (de `subcategories.is_clothing`) y, cuando es ropa, encabeza con el tipo de prenda. La **talla** se agrega a la descripción solo donde no se imprime aparte: la etiqueta tiene su propio renglón `size`, así que ahí no se repite (`sizePrintedSeparately: true`), pero en el ticket y en el comprobante de apartado sí entra, porque "Pants" solo no distingue una prenda de otra.
+
+Verificado contra el API local — etiqueta: `MCCP004` → "Mameluco" + "Talla 2a" (antes "Niña cuerpo completo"); ticket y detalle de la venta 285: "Pants · Talla 2a" (antes el ticket decía "Niño abajo de cintura" y la pantalla solo "HBCP003"). Los artículos que no son ropa no cambiaron: `JUGP443` sigue siendo "Juguetes · Amazon".
+
+### 6. Imprimir una sola etiqueta
+
+*"Cuando un artículo tiene varias existencias, poder imprimir una sola etiqueta."* `PrintLabelButton` calculaba `copies = Math.max(1, quantity)`: imprimía siempre una etiqueta por existencia, sin manera de pedir menos. Ahora imprime **una**, y si el SKU tiene más de una pieza aparece al lado "Imprimir las N" para el juego completo.
+
+La otra mitad del punto 6 —*"agregar existencias a un SKU sin reimprimir todas las etiquetas"*— **ya existía** en `StockUpdateModal.jsx`, que ajusta la cantidad sin tocar la impresora. Se le preguntó a Pablo si lo conoce o si no le está funcionando como espera.
+
+### La consulta de características imprimibles, en un solo lugar
+
+`feature_definitions.offer_print` se consultaba con tres copias de la misma consulta (ticket, comprobante de apartado, etiqueta) y ahora hacía falta una cuarta para el detalle de venta. Quedó en `utils/offer-features.ts` (`fetchOfferFeatureDefs` y `fetchOfferFeatureDefsFor`), para que los cuatro lugares que describen un artículo lo describan igual.
+
+Sin migraciones. Desplegado a **staging**: API v56 y POS (`POSDashboard.DCKILLLF.js`). Producción sin tocar, esperando que Pablo pruebe.
+
+### 2 y 5. El escaneo perdía piezas (y el conteo que pidió Pablo)
+
+*"Que se pueda ver un total de artículos que se van escaneando, ya que a veces suena el scanner pero no detecta el artículo y se omite de la cuenta."*
+
+Buscando dónde poner el contador salió **por qué** se perdían las piezas. `handleScanSubmit` espera la consulta al API antes de agregar al carrito, y el carrito se armaba con el valor capturado en el momento de la tecla:
+
+```js
+setCart([...cart, nuevo]);   // `cart` es el de ese render
+```
+
+Dos escaneos seguidos —el lector dispara rapidísimo y cada uno tarda un viaje al API— tomaban los dos el **mismo** carrito viejo, y el segundo sobrescribía al primero. El lector pitaba (el pitido es del aparato, no del POS), el artículo se encontraba, y la pieza desaparecía sin ningún aviso. Ahora `addToCart` usa la forma funcional (`setCart(prev => …)`), así que cada escaneo parte del carrito que de verdad hay en ese instante; el tope de existencias se revisa también **dentro** del actualizador, contra `prev`, para no vender más piezas de las que hay.
+
+Lo que se ve, que es la otra mitad del problema (el pitido no se puede controlar, así que la pantalla tiene que decir qué entró):
+- Contador de **piezas** grande junto al campo de escaneo, para cotejarlo con el montón que está en el mostrador. Piezas y no renglones: dos playeras iguales son un renglón y dos piezas.
+- Aviso verde "✓ Agregado: <artículo> — pieza N", que se **borra** en cuanto un escaneo falla; si se quedara el aviso anterior, el pitido más el letrero viejo harían creer que esta pieza también entró.
+- Los mensajes de error ahora dicen explícitamente "Esta pieza NO está en el carrito".
+- El conteo se repite en el encabezado del carrito, en el renglón del total y en el resumen antes de cobrar, que es la última oportunidad de notar que falta algo.
+- El foco regresa al campo después de cada escaneo: el lector escribe donde esté el cursor, y si se perdió el foco el código se iba a la nada.
+
+**Punto 5** (*"ver la fecha en que ingresó un artículo al inventario"*): el listado de inventario tiene ahora la columna "Ingresó". El dato ya venía en la respuesta del API y ya se mostraba en el detalle del producto, pero no en el listado. Se formatea leyendo el texto ISO y no con `new Date()`, porque `inventario.created_at` es un timestamp sin zona y convertirlo corre la fecha un día para atrás en el horario de México.
+
+**Pendiente del documento:** el punto 3 (filtros de inventario por característica: modelo/tipo, talla, marca) espera la respuesta de Pablo sobre qué cuenta como "modelo" fuera de ropa, porque eso define cuáles características se vuelven filtro. Y el punto 7 (instalar terminal, tickets y lector en la segunda máquina de la tienda) es trabajo físico en el local, no cambio de sistema.
+
+### 3. Filtros de inventario por marca, modelo, tipo y talla (26 de noviembre de 2026)
+
+Pablo aclaró qué quería decir con "modelo" (Slack, 25-nov): *"que apareciera lo que dice en modelo en valuador… también filtrar por tipo de acuerdo valuador, la idea es poder localizar un artículo más fácilmente"*. Son los campos que ya captura el valuador y viven en `valuation_items.features`.
+
+- `GET /api/inventory/search` acepta `brand_id`, `modelo`, `tipo` y `talla`. Los tres últimos se filtran con `vi.features->>'llave' = $n`; la llave es un literal del código, no entra nada del usuario.
+- `GET /api/inventory/filter-options` (nuevo) devuelve los valores que **existen en inventario**, acotados a la categoría, subcategoría, ubicación y disponibilidad ya elegidas. Salen del inventario y no del catálogo de `feature_definitions` porque Pablo advirtió que *"no todos los modelos se dieron de alta en valuador"*: un desplegable con cincuenta modelos de los que la tienda tiene tres no ayuda a localizar nada.
+- En el POS, cuatro desplegables más en los filtros de Inventario. Cada uno se desactiva cuando no hay valores —así se nota que esa categoría no usa talla, en vez de ofrecer una lista vacía— y se limpian al cambiar de categoría, porque un modelo de carriolas no existe en juguetes y dejarlo puesto devuelve cero resultados sin explicar por qué.
+- La búsqueda de texto libre ahora también busca en modelo y tipo: escribir "Eléctrico" o "Sudadera" es la forma natural de buscar en el mostrador.
+
+Verificado contra el API local: `talla=2a` devuelve 3 piezas, `tipo=Mameluco` 4, `q=Mameluco` encuentra las mismas 4 (antes ninguna) y las opciones de la subcategoría 37 se acotan a sus 3 tipos y 4 tallas.
+
+### "Montables de exterior" duplicada, solo en producción (migración 050)
+
+Pablo: *"en producción aparece Montables de exterior tanto en a pasear como en juguetes aunque en staging no está"*. Confirmado comparando los dos ambientes por el endpoint público: producción 55 subcategorías, staging 54. La de más es la **id 54** (categoría 6, A jugar), gemela de la **id 5** (categoría 1, A pasear), **con el mismo SKU `MDEP`**.
+
+El duplicado viene de la semilla del propio repo —`data/subcategories.csv`, renglones 6 y 55—, así que producción es la carga fiel del archivo y staging y local son los que están limpios. El CSV quedó marcado inactivo para que no reviva en un reseed.
+
+Que compartan SKU ha sido un riesgo latente: los IDs de inventario se generan del SKU y la secuencia es común, así que `MDEP001`…`MDEP018` están repartidos entre las dos. El lado bueno es que consolidar **no cambia ningún código de inventario**.
+
+Lo que cuelga de la duplicada en producción, revisado uno por uno antes de escribir la migración: 7 artículos valuados (ninguno vendido, solo `MDEP001` con existencia; sus `features` usan las llaves `modelo` y `tipo`, las mismas que define la id 5, donde además están marcadas como imprimibles), 11 artículos de citas —**una futura, del 1 de diciembre**—, 13 marcas (11 propias como Berg, Kettler, Radio Flyer, Peg Perego, Mercedes; 2 repetidas sin uso), 2 definiciones de características, 9 factores de valuación y un descuento que ya estaba inactivo.
+
+La migración 050 **no borra nada**: mueve artículos, citas y las 11 marcas propias a la id 5, desactiva las 2 repetidas y desactiva la subcategoría (`is_active = false`), que es lo que ya respetan los endpoints de subcategorías y de marcas. Los factores, las definiciones y el descuento se dejan como filas muertas a propósito: nada de eso se consulta de una subcategoría desactivada y borrarlo solo perdería el rastro. Todo va condicionado a que la id 54 sea de verdad la gemela, así que en staging y local —donde no existe— la migración no hace nada.
+
+**Probada en local** recreando el duplicado tal como está en producción: movió lo que debía, el artículo quedó coherente (categoría A pasear con subcategoría de A pasear), la marca repetida desactivada y la propia movida, la subcategoría desapareció del endpoint, y correrla dos veces no hizo nada la segunda vez.
+
+**Nota sobre el registro de migraciones:** la tabla `migrations` de producción tiene hasta la 048; la **049 no quedó registrada** cuando se aplicó a mano el 6 de noviembre, aunque sí está aplicada (la columna `cancel_refund_amount` existe). Al aplicar la 050 conviene registrar las dos.
+
+**Nota sobre verificar despliegues:** el truco de "401 significa que la ruta existe" **no aplica** en routers que hacen `router.use(protect)`, como `inventory.routes.ts`: ahí cualquier ruta inventada también responde 401. Para saber qué commit quedó arriba hay que preguntar por el release de Heroku.
