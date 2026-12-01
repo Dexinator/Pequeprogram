@@ -3936,3 +3936,64 @@ La migración 050 **no borra nada**: mueve artículos, citas y las 11 marcas pro
 **Nota sobre el registro de migraciones:** la tabla `migrations` de producción tiene hasta la 048; la **049 no quedó registrada** cuando se aplicó a mano el 6 de noviembre, aunque sí está aplicada (la columna `cancel_refund_amount` existe). Al aplicar la 050 conviene registrar las dos.
 
 **Nota sobre verificar despliegues:** el truco de "401 significa que la ruta existe" **no aplica** en routers que hacen `router.use(protect)`, como `inventory.routes.ts`: ahí cualquier ruta inventada también responde 401. Para saber qué commit quedó arriba hay que preguntar por el release de Heroku.
+
+---
+
+## 1 de diciembre de 2026 — El apartado sin salida, el filtro de fechas y el crédito vigente
+
+Tres cosas que reportó Pablo los días 26 y 30 de noviembre, más el despliegue a
+producción de los ajustes del POS que ya había aprobado.
+
+### A producción (API v71, commit 0616927a)
+
+Subieron los cinco puntos de su documento (detalle de venta, conteo al escanear,
+ropa en etiquetas y tickets, fecha de ingreso, una sola etiqueta) y los filtros
+de inventario por marca, modelo, tipo y talla. Se aplicó también la **migración
+050**, que consolida la subcategoría duplicada "Montables de exterior" (id 54,
+SKU MDEP, solo existía en producción) sobre la legítima (id 5): movió 7 artículos
+valuados con su categoría, 12 artículos de citas y 11 marcas propias, desactivó
+2 marcas repetidas y dejó la subcategoría inactiva, sin borrar nada. Quedaron
+registradas en la tabla `migrations` la 049 y la 050 — la 049 estaba aplicada
+pero sin registrar.
+
+### El apartado que no se podía cerrar
+
+Pablo reportó el apartado #2 (7-nov): pagado por completo con crédito de una
+compra, el cliente ya se llevó la mercancía, y no había forma de cerrarlo.
+
+La causa: `createLayaway` aceptaba un anticipo igual al total pero solo
+`addPayment` llamaba a `completar()`. Un apartado pagado de entrada quedaba
+`active` con saldo cero y sin salida — abonar lo rechaza (no falta nada) y
+cancelar devolvería al inventario artículos que el cliente ya tiene.
+
+Dos arreglos:
+
+- `createLayaway` liquida de una vez cuando el anticipo cubre el total: se
+  vuelve venta con su ticket y el stock se descuenta una sola vez.
+- Nuevo `POST /api/layaways/:id/complete` (`completeLayaway`), que liquida un
+  apartado activo cuyo saldo ya es cero y rechaza los que todavía deben. En el
+  POS aparece un recuadro verde con el botón *"Liquidar y generar la venta"* en
+  lugar del panel de abono, que ahí no tiene sentido. Es la salida para el
+  apartado #2 y para cualquier otro que quedara así.
+
+### El filtro de fechas del historial de ventas
+
+Dos defectos encadenados:
+
+- El POS mandaba `startDate`/`endDate` y el API lee `start_date`/`end_date`, así
+  que las fechas se ignoraban en silencio. (Devoluciones y compras siempre
+  usaron snake_case; por eso allá sí funcionaba.)
+- `sale_date` es timestamp y el filtro comparaba `<= '2026-12-01'`, es decir la
+  medianoche: el último día del rango quedaba fuera siempre. Ahora se compara
+  contra `23:59:59`, igual que en devoluciones. El mismo defecto estaba en el
+  listado de ventas en línea (`onlinePayment.controller.ts`) y también quedó.
+
+Y lo que Pablo describía como "en la pantalla solo se muestran las últimas": el
+historial pedía 20 renglones y no tenía cómo avanzar. Ahora hay paginación
+("Mostrando 1–20 de 51", Anteriores/Siguientes) y la tarjeta *Total Ventas*
+muestra el total real del filtro, no los renglones de la página.
+
+### El crédito de tienda
+
+Agregado "Vigente por un año." a las condiciones del comprobante de crédito, en
+el papel y en el texto que va por WhatsApp.
