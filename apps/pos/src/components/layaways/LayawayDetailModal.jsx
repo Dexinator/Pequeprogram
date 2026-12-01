@@ -123,6 +123,20 @@ export default function LayawayDetailModal({ layaway: inicial, onClose, onChange
   const retenido = Math.round((abonado - aDevolver) * 100) / 100;
   const devolucionInvalida = aDevolver < 0 || aDevolver > abonado;
 
+  const liquidar = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      const actualizado = await layawayService.completeLayaway(layaway.id);
+      setLayaway(actualizado);
+      if (onChanged) onChanged();
+    } catch (err) {
+      setError(err?.message || 'No se pudo liquidar el apartado');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const cancelar = async () => {
     if (destinoAnticipo !== 'forfeited' && devolucionInvalida) {
       return setError(`El monto a devolver debe estar entre $0 y ${formatCurrency(abonado)}`);
@@ -230,8 +244,30 @@ export default function LayawayDetailModal({ layaway: inicial, onClose, onChange
             <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded text-sm">{error}</div>
           )}
 
+          {/* Liquidar: apartado activo que ya no debe nada. Pasa cuando el
+              anticipo cubrió el total, y antes no tenía salida: abonar no se
+              puede (no falta nada) y cancelar devolvería al inventario
+              artículos que el cliente ya se llevó. */}
+          {activo && resta <= 0.01 && (
+            <div className="bg-green-50 border border-green-300 rounded-lg p-4">
+              <p className="font-medium text-green-900">Este apartado ya está pagado por completo</p>
+              <p className="text-sm text-green-800 mt-1">
+                No falta nada por cobrar. Al liquidarlo se convierte en venta con su ticket, y los
+                artículos se quedan fuera del inventario, que es lo correcto si el cliente ya se los
+                llevó.
+              </p>
+              <button
+                onClick={liquidar}
+                disabled={saving}
+                className="mt-3 px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:bg-gray-300"
+              >
+                {saving ? 'Liquidando…' : 'Liquidar y generar la venta'}
+              </button>
+            </div>
+          )}
+
           {/* Abonar */}
-          {activo && (
+          {activo && resta > 0.01 && (
             <div className="bg-white border border-gray-200 rounded-lg p-4">
               <p className="font-medium text-gray-700 mb-3">Registrar abono</p>
               <div className="flex flex-wrap items-end gap-3">

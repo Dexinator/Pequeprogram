@@ -34,6 +34,20 @@ export const addPayment = asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: updated });
 });
 
+// @desc    Liquidar un apartado que ya no debe nada (lo vuelve venta)
+// @route   POST /api/layaways/:id/complete
+export const completeLayaway = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.user?.userId;
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) {
+    res.status(400);
+    throw new Error('ID de apartado inválido');
+  }
+
+  const updated = await layawayService.completeLayaway(userId as number, id);
+  res.json({ success: true, data: updated });
+});
+
 // @desc    Cancelar un apartado (devuelve el stock)
 // @route   POST /api/layaways/:id/cancel
 export const cancelLayaway = asyncHandler(async (req: Request, res: Response) => {

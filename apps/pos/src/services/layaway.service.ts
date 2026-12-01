@@ -83,6 +83,13 @@ export class LayawayService {
     return response.data;
   }
 
+  /** Liquida un apartado que ya no debe nada: lo convierte en venta. */
+  async completeLayaway(id: number): Promise<Layaway> {
+    this.refreshToken();
+    const response = await this.http.post<any>(`/layaways/${id}/complete`, {});
+    return response.data;
+  }
+
   async cancelLayaway(
     id: number,
     data: { refund_method: CancelRefundMethod; refund_amount?: number; reason?: string }

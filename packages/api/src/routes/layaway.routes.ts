@@ -3,6 +3,7 @@ import { protect, authorize } from '../utils/auth.middleware';
 import {
   createLayaway,
   addPayment,
+  completeLayaway,
   cancelLayaway,
   getLayaways,
   getLayaway,
@@ -27,6 +28,8 @@ router
 router.route('/:id').get(authorize(staffRoles), getLayaway);
 router.route('/:id/receipt-payload').get(authorize(staffRoles), getLayawayReceiptPayload);
 router.route('/:id/payments').post(authorize(staffRoles), addPayment);
+// Liquidar un apartado ya pagado por completo: es operación de mostrador
+router.route('/:id/complete').post(authorize(staffRoles), completeLayaway);
 // Cancelar devuelve dinero o crédito: se restringe a gerencia
 router.route('/:id/cancel').post(authorize(['superadmin', 'admin', 'manager', 'gerente']), cancelLayaway);
 

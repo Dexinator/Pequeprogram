@@ -133,8 +133,66 @@ export class LayawayService {
         }
       }
 
+      // Si el anticipo cubre el total no queda nada por cobrar, así que el
+      // apartado se liquida de una vez. Sin esto quedaba 'active' con saldo
+      // cero y sin salida: addPayment rechaza cualquier monto (no falta nada)
+      // y cancelar devolvería al inventario artículos que el cliente ya se
+      // llevó. Pasa de verdad cuando el anticipo se paga con crédito de una
+      // compra que alcanza para todo.
+      if (deposit >= totalAmount - 0.01) {
+        await this.completar(dbClient, userId, layaway.id);
+      }
+
       await dbClient.query('COMMIT');
-      return this.hydrate(layaway);
+      return (await this.getLayawayById(layaway.id)) as Layaway;
+    } catch (error) {
+      await dbClient.query('ROLLBACK');
+      throw error;
+    } finally {
+      dbClient.release();
+    }
+  }
+
+  /**
+   * Liquida un apartado que ya no debe nada, convirtiéndolo en venta. Es la
+   * salida para los apartados que quedaron pagados por completo sin pasar por
+   * un abono (ver createLayaway).
+   */
+  async completeLayaway(userId: number, layawayId: number): Promise<Layaway> {
+    const dbClient = await pool.connect();
+    try {
+      await dbClient.query('BEGIN');
+
+      const result = await dbClient.query(
+        'SELECT * FROM layaways WHERE id = $1 FOR UPDATE',
+        [layawayId]
+      );
+      if (result.rows.length === 0) {
+        throw new BusinessError('El apartado no existe');
+      }
+      const layaway = result.rows[0];
+
+      if (layaway.status !== 'active') {
+        throw new BusinessError(
+          layaway.status === 'completed'
+            ? 'Este apartado ya está liquidado'
+            : 'Este apartado está cancelado'
+        );
+      }
+
+      const resta = round2(
+        (parseFloat(layaway.total_amount) || 0) - (parseFloat(layaway.paid_amount) || 0)
+      );
+      if (resta > 0.01) {
+        throw new BusinessError(
+          `Este apartado todavía debe $${resta.toFixed(2)}: regístralo como abono para liquidarlo`
+        );
+      }
+
+      await this.completar(dbClient, userId, layawayId);
+
+      await dbClient.query('COMMIT');
+      return (await this.getLayawayById(layawayId)) as Layaway;
     } catch (error) {
       await dbClient.query('ROLLBACK');
       throw error;
