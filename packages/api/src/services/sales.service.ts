@@ -463,8 +463,10 @@ export class SalesService extends BaseService<Sale> {
       }
       
       if (params.end_date) {
+        // sale_date es timestamp: sin la hora, '2026-12-01' significa la
+        // medianoche y dejaría fuera todas las ventas de ese día.
         query += ` AND s.sale_date <= $${paramIndex++}`;
-        queryParams.push(params.end_date);
+        queryParams.push(`${params.end_date} 23:59:59`);
       }
       
       // Búsqueda por texto (ID, nombre del cliente)

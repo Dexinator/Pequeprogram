@@ -98,7 +98,7 @@ function cuerpo(payload) {
 
     <div class="condiciones">
       <p class="titulo">Cómo se usa</p>
-      <p>El crédito de tienda se puede usar en cualquier compra en el mostrador. No es canjeable por efectivo.</p>
+      <p>El crédito de tienda se puede usar en cualquier compra en el mostrador. No es canjeable por efectivo. Vigente por un año.</p>
     </div>
 
     <footer>
@@ -186,7 +186,7 @@ export function statementText(payload) {
     );
   }
 
-  lineas.push('', 'El crédito se puede usar en cualquier compra en el mostrador. No es canjeable por efectivo.');
+  lineas.push('', 'El crédito se puede usar en cualquier compra en el mostrador. No es canjeable por efectivo. Vigente por un año.');
 
   if (business.address) lineas.push('', business.address);
   if (business.phone) lineas.push(`Tel. ${business.phone}`);
