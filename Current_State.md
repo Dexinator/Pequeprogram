@@ -3997,3 +3997,59 @@ muestra el total real del filtro, no los renglones de la página.
 
 Agregado "Vigente por un año." a las condiciones del comprobante de crédito, en
 el papel y en el texto que va por WhatsApp.
+
+---
+
+## 4 de diciembre de 2026 — A producción, y las tallas escritas de tres formas
+
+### A producción (API v72)
+
+Subieron los tres arreglos que Pablo aprobó el 1-dic ("lo demás está ok"): la
+liquidación del apartado sin salida, el filtro de fechas del historial con su
+paginación, y el "Vigente por un año" del comprobante de crédito. Con eso el
+apartado #2 ya se puede cerrar desde el POS.
+
+### El filtro de talla no estaba roto: los datos sí
+
+Pablo reportó que en el filtro "están repetidas las tallas de meses" y que el
+filtro de talla "no funciona". Las dos quejas eran la misma cosa. La consulta
+del filtro es correcta —se verificó contra producción— pero la misma talla está
+capturada de dos y tres maneras, de épocas distintas:
+
+| talla | formas encontradas |
+|---|---|
+| 6 meses | `6m` (174) · `6 meses` (18) |
+| 12 meses | `12m` (172) · `12 meses` (5) · `12` (9) |
+| 18 meses | `18m` (101) · `18 meses` (3) · `18` (18) |
+| 2 años | `2a` (141) · `2 años` (6) · `2` (29) |
+
+Elegir "6 meses" devolvía 18 piezas de las casi 200 que hay, y desde el
+mostrador eso se lee como que el filtro está roto.
+
+La **migración 051** unifica lo que no tiene ambigüedad, contra la forma del
+catálogo `clothing_sizes`: 29 artículos de "N meses" → `Nm`, 39 de "N años" →
+`Na`, 10 de "0-3 meses" → `0m` y 9 de "23 cm" → `23cm`. El desplegable bajó de
+**51 tallas a 38**. Es idempotente y se probó en local sembrando las 13
+variantes exactas de producción, comprobando además que no toca los números
+sueltos ni lo ya canónico.
+
+### Lo que quedó pendiente de decidir (no se tocó a propósito)
+
+1. **Los números sueltos en calzado** — 106 artículos de Calzado Niña y Niño con
+   talla `0, 2, 3, 4, 5, 6, 7, 9, 12, 18`. La escalera se parece a la de ropa sin
+   sufijo, pero no hay nada en los datos que diga si `12` son 12 meses, 12 años o
+   el número mexicano de calzado. Decisión del negocio.
+2. **`Ch 10` vs `Ch 10-11`** — los 372 artículos existentes dicen `Ch 10`, `M 12`,
+   `G 14`, pero `clothing_sizes` ahora ofrece `Ch 10-11`, `M 12-13`, `G 14-15`,
+   así que cada captura nueva crea un duplicado. Hay que decidir cuál forma gana:
+   cambiar el catálogo o migrar los artículos.
+3. **`CH`/`G`/`XG` en Ropa de Dama** — 6 artículos, donde el catálogo usa
+   XS/S/M/L/XL.
+
+### El botón verde que Pablo no veía
+
+No era una falla. El recuadro verde de "Liquidar y generar la venta" aparece
+*solo* cuando el saldo del apartado ya es cero; el botón "Liquidar todo" que sí
+veía es el del panel de abonos, que aparece cuando todavía se debe. En staging no
+había ningún apartado con saldo cero —el atorado, el #2, vive en producción— así
+que no tenía dónde verlo hasta este despliegue.
