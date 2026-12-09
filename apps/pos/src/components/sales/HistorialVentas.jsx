@@ -357,14 +357,28 @@ export default function HistorialVentas() {
                 </div>
                 <div>
                   <p className="text-sm text-gray-600">Total</p>
-                  {Number(selectedSale.discount_amount) > 0 && (
+                  {(Number(selectedSale.discount_amount) > 0 || Number(selectedSale.tax_amount) > 0) && (
                     <div className="text-xs mb-1">
+                      {/* El subtotal se reconstruye desde el total: hay que
+                          quitarle el IVA que se le sumó y devolverle el
+                          descuento que se le restó. */}
                       <div className="text-gray-500">
-                        Subtotal: {formatCurrency(Number(selectedSale.total_amount) + Number(selectedSale.discount_amount))}
+                        Subtotal: {formatCurrency(
+                          Number(selectedSale.total_amount)
+                          - (Number(selectedSale.tax_amount) || 0)
+                          + (Number(selectedSale.discount_amount) || 0)
+                        )}
                       </div>
-                      <div className="text-red-600">
-                        Descuento{selectedSale.discount_type === 'percentage' ? ` (${Number(selectedSale.discount_value)}%)` : ''}: -{formatCurrency(selectedSale.discount_amount)}
-                      </div>
+                      {Number(selectedSale.discount_amount) > 0 && (
+                        <div className="text-red-600">
+                          Descuento{selectedSale.discount_type === 'percentage' ? ` (${Number(selectedSale.discount_value)}%)` : ''}: -{formatCurrency(selectedSale.discount_amount)}
+                        </div>
+                      )}
+                      {Number(selectedSale.tax_amount) > 0 && (
+                        <div className="text-gray-700">
+                          IVA ({Number(selectedSale.tax_rate)}%): +{formatCurrency(selectedSale.tax_amount)}
+                        </div>
+                      )}
                     </div>
                   )}
                   <p className="font-medium text-lg text-green-600">

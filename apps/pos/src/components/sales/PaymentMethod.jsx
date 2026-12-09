@@ -9,7 +9,7 @@ const METHOD_LABELS = {
 
 const money = (n) => `$${(Number(n) || 0).toFixed(2)}`;
 
-export default function PaymentMethod({ total, subtotal, discountType, setDiscountType, discountValue, setDiscountValue, discountAmount, client, paymentMethod, setPaymentMethod, paymentDetails, setPaymentDetails, cashReceived, setCashReceived }) {
+export default function PaymentMethod({ total, subtotal, discountType, setDiscountType, discountValue, setDiscountValue, discountAmount, applyTax, setApplyTax, taxRate, taxAmount, client, paymentMethod, setPaymentMethod, paymentDetails, setPaymentDetails, cashReceived, setCashReceived }) {
   const [mixedPayments, setMixedPayments] = useState([
     { payment_method: 'efectivo', amount: 0 }
   ]);
@@ -207,6 +207,34 @@ export default function PaymentMethod({ total, subtotal, discountType, setDiscou
               <span>Descuento{discountType === 'percentage' ? ` (${parseFloat(discountValue) || 0}%)` : ''}</span>
               <span>-{money(discountAmount)}</span>
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* IVA opcional: solo cuando el cliente lo pide. Los precios de la tienda
+          no lo traen incluido, así que marcarlo SUBE el total a cobrar. */}
+      <div className="bg-white border border-gray-200 p-4 rounded-lg space-y-2">
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={!!applyTax}
+            onChange={(e) => setApplyTax(e.target.checked)}
+            className="mt-1 w-5 h-5 accent-pink-500"
+          />
+          <span>
+            <span className="font-medium text-gray-700">
+              Agregar IVA ({taxRate}%)
+            </span>
+            <span className="block text-xs text-gray-500">
+              Solo si el cliente lo pide. Los precios no lo incluyen: marcarlo
+              sube el total y el ticket lo desglosa.
+            </span>
+          </span>
+        </label>
+        {taxAmount > 0 && (
+          <div className="text-sm border-t pt-2 flex justify-between text-gray-700">
+            <span>IVA ({taxRate}%)</span>
+            <span>+{money(taxAmount)}</span>
           </div>
         )}
       </div>

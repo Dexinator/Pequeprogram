@@ -3,7 +3,7 @@ import asyncHandler from 'express-async-handler';
 import { SalesService } from '../services/sales.service';
 import { TicketService } from '../services/ticket.service';
 import { LabelService } from '../services/label.service';
-import { CreateSaleDto, SaleQueryParams, InventorySearchParams, resolveDiscountAmount } from '../models/sales.model';
+import { CreateSaleDto, SaleQueryParams, InventorySearchParams, resolveDiscountAmount, resolveTaxAmount } from '../models/sales.model';
 
 const salesService = new SalesService();
 const ticketService = new TicketService();
@@ -29,10 +29,16 @@ export const createSale = asyncHandler(async (req: Request, res: Response) => {
       throw new Error('Debe especificar payment_method o payment_details');
     }
 
-    // Calcular el total neto (subtotal - descuento) para el payment_detail
+    // Calcular el total neto (subtotal - descuento + impuesto) para el
+    // payment_detail. El impuesto tiene que entrar aquí también: el servicio
+    // valida que los pagos cuadren con el total, y si la casilla del IVA está
+    // marcada el total lo incluye. Sin esto, cualquier venta con IVA que no
+    // sea pago mixto se rechazaría por descuadre.
     const subtotal = saleData.items.reduce((sum, item) => sum + (item.unit_price * item.quantity_sold), 0);
     const discountAmount = resolveDiscountAmount(subtotal, saleData.discount_type, saleData.discount_value);
-    const netTotal = Math.round((subtotal - discountAmount) * 100) / 100;
+    const base = Math.round((subtotal - discountAmount) * 100) / 100;
+    const { taxAmount } = resolveTaxAmount(base, saleData.apply_tax, saleData.tax_rate);
+    const netTotal = Math.round((base + taxAmount) * 100) / 100;
 
     // Crear payment_details desde payment_method legacy
     saleData.payment_details = [{

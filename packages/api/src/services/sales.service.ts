@@ -11,6 +11,7 @@ import {
   InventoryFilterOptions,
   resolveDiscountAmount,
   resolveChangeGiven,
+  resolveTaxAmount,
 } from '../models/sales.model';
 import { BaseService } from './base.service';
 import { pool } from '../db';
@@ -44,6 +45,8 @@ export class SalesService extends BaseService<Sale> {
       discountType?: string | null;
       discountValue?: number;
       discountAmount?: number;
+      taxRate?: number;
+      taxAmount?: number;
       cashReceived?: number | null;
       changeGiven?: number | null;
       paymentMethod: string;
@@ -55,8 +58,8 @@ export class SalesService extends BaseService<Sale> {
     }
   ): Promise<{ sale: any; insertedPayments: any[]; insertedItems: any[] }> {
     const saleResult = await dbClient.query(
-      `INSERT INTO sales (client_id, client_name, user_id, total_amount, discount_type, discount_value, discount_amount, cash_received, change_given, payment_method, notes, location)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+      `INSERT INTO sales (client_id, client_name, user_id, total_amount, discount_type, discount_value, discount_amount, tax_rate, tax_amount, cash_received, change_given, payment_method, notes, location)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING *`,
       [
         opts.clientId,
@@ -66,6 +69,8 @@ export class SalesService extends BaseService<Sale> {
         opts.discountType ?? null,
         opts.discountValue ?? 0,
         opts.discountAmount ?? 0,
+        opts.taxRate ?? 0,
+        opts.taxAmount ?? 0,
         opts.cashReceived ?? null,
         opts.changeGiven ?? null,
         opts.paymentMethod,
@@ -158,7 +163,12 @@ export class SalesService extends BaseService<Sale> {
       // 3. Calcular subtotal, descuento y total neto; validar payment_details
       const subtotal = data.items.reduce((sum, item) => sum + (item.unit_price * item.quantity_sold), 0);
       const discountAmount = resolveDiscountAmount(subtotal, data.discount_type, data.discount_value);
-      const totalAmount = Math.round((subtotal - discountAmount) * 100) / 100;
+      // El IVA se calcula sobre lo que de verdad se cobra, o sea ya neto de
+      // descuento, y se SUMA: los precios de los artículos no lo traen. Solo
+      // cuando la cajera marcó la casilla; si no, va en cero y todo queda igual.
+      const baseGravable = Math.round((subtotal - discountAmount) * 100) / 100;
+      const { taxRate, taxAmount } = resolveTaxAmount(baseGravable, data.apply_tax, data.tax_rate);
+      const totalAmount = Math.round((baseGravable + taxAmount) * 100) / 100;
 
       // Validar que payment_details esté presente y no esté vacío
       if (!data.payment_details || data.payment_details.length === 0) {
@@ -212,6 +222,8 @@ export class SalesService extends BaseService<Sale> {
         discountType: discountAmount > 0 ? (data.discount_type || null) : null,
         discountValue: discountAmount > 0 ? (Number(data.discount_value) || 0) : 0,
         discountAmount,
+        taxRate,
+        taxAmount,
         cashReceived,
         changeGiven,
         paymentMethod: primaryPaymentMethod,
@@ -354,6 +366,8 @@ export class SalesService extends BaseService<Sale> {
         discount_type: saleRow.discount_type || null,
         discount_value: parseFloat(saleRow.discount_value) || 0,
         discount_amount: parseFloat(saleRow.discount_amount) || 0,
+        tax_rate: parseFloat(saleRow.tax_rate) || 0,
+        tax_amount: parseFloat(saleRow.tax_amount) || 0,
         cash_received: saleRow.cash_received !== null && saleRow.cash_received !== undefined
           ? parseFloat(saleRow.cash_received)
           : null,
@@ -503,6 +517,8 @@ export class SalesService extends BaseService<Sale> {
         discount_type: row.discount_type || null,
         discount_value: parseFloat(row.discount_value) || 0,
         discount_amount: parseFloat(row.discount_amount) || 0,
+        tax_rate: parseFloat(row.tax_rate) || 0,
+        tax_amount: parseFloat(row.tax_amount) || 0,
         cash_received: row.cash_received !== null && row.cash_received !== undefined
           ? parseFloat(row.cash_received)
           : null,

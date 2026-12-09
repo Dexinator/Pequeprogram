@@ -72,13 +72,25 @@ export async function renderTicketToEscpos(
 
   printer.drawLine();
   printer.alignRight();
-  if (payload.totals.discount_amount > 0) {
+  // El renglón de subtotal solo tiene sentido cuando hay algo que lo separe
+  // del total: un descuento, un impuesto, o los dos.
+  if (payload.totals.discount_amount > 0 || payload.totals.tax_amount > 0) {
     printer.println(twoCol('Subtotal', formatMoney(payload.totals.subtotal), COLUMNS));
+  }
+  if (payload.totals.discount_amount > 0) {
     const discountLabel =
       payload.totals.discount_type === 'percentage'
         ? `Descuento (${formatPercent(payload.totals.discount_value)})`
         : 'Descuento';
     printer.println(twoCol(discountLabel, `-${formatMoney(payload.totals.discount_amount)}`, COLUMNS));
+  }
+  // IVA: solo cuando la cajera marcó la casilla. Va después del descuento
+  // porque se calcula sobre lo que de verdad se cobra, y se suma al total.
+  if (payload.totals.tax_amount > 0) {
+    const taxLabel = payload.totals.tax_rate > 0
+      ? `IVA (${formatPercent(payload.totals.tax_rate)})`
+      : 'IVA';
+    printer.println(twoCol(taxLabel, formatMoney(payload.totals.tax_amount), COLUMNS));
   }
   printer.bold(true);
   printer.println(twoCol('TOTAL', formatMoney(payload.totals.total), COLUMNS));

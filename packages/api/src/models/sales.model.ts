@@ -11,6 +11,10 @@ export interface Sale extends BaseModel {
   discount_type?: DiscountType | null;
   discount_value?: number;
   discount_amount?: number;
+  /** Tasa de impuesto aplicada, en porcentaje. 0 = la venta no lleva IVA. */
+  tax_rate?: number;
+  /** Impuesto en pesos. total_amount ya lo incluye. */
+  tax_amount?: number;
   /** Efectivo recibido del cliente. null = la cajera no lo capturó. */
   cash_received?: number | null;
   /** Cambio entregado, calculado en el backend. null = no aplica. */
@@ -67,6 +71,14 @@ export interface CreateSaleDto {
   discount_type?: DiscountType | null;
   discount_value?: number;
   /**
+   * El cliente pidió el IVA: la cajera marcó la casilla. El impuesto se SUMA
+   * al total (los precios no lo traen incluido). Si no viene, la venta se
+   * cobra como siempre, sin impuesto.
+   */
+  apply_tax?: boolean;
+  /** Tasa a aplicar en porcentaje. Si no viene, DEFAULT_TAX_RATE (16). */
+  tax_rate?: number;
+  /**
    * Efectivo que entregó el cliente. Opcional: si no viene, la venta se procesa
    * igual que siempre y no se guarda nada. El cambio NO se recibe del front,
    * se calcula aquí (ver resolveChangeGiven).
@@ -120,6 +132,30 @@ export function resolveDiscountAmount(
 
   amount = Math.max(0, Math.min(amount, subtotal));
   return Math.round(amount * 100) / 100;
+}
+
+/** IVA mexicano. Vive aquí para que el backend sea el único que lo decide. */
+export const DEFAULT_TAX_RATE = 16;
+
+/**
+ * Resuelve el impuesto en pesos a sumar sobre una base ya neta de descuento.
+ * Devuelve 0 cuando la cajera no marcó la casilla, que es el caso normal.
+ * La tasa se acota a [0, 100] y el importe se redondea a 2 decimales.
+ */
+export function resolveTaxAmount(
+  base: number,
+  applyTax?: boolean | null,
+  rate?: number | null
+): { taxRate: number; taxAmount: number } {
+  if (!applyTax) return { taxRate: 0, taxAmount: 0 };
+
+  const pedida = Number(rate);
+  const tasa = Number.isFinite(pedida) && pedida > 0
+    ? Math.min(pedida, 100)
+    : DEFAULT_TAX_RATE;
+
+  const importe = Math.max(0, Math.round(base * (tasa / 100) * 100) / 100);
+  return { taxRate: tasa, taxAmount: importe };
 }
 
 export interface CreatePaymentDetailDto {
