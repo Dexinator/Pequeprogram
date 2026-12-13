@@ -86,6 +86,8 @@ export class TicketService {
           discount_type: saleRow.discount_type || null,
           discount_value: parseFloat(saleRow.discount_value) || 0,
           discount_amount: parseFloat(saleRow.discount_amount) || 0,
+          tax_rate: parseFloat(saleRow.tax_rate) || 0,
+          tax_amount: parseFloat(saleRow.tax_amount) || 0,
           total: parseFloat(saleRow.total_amount),
           cash_received: saleRow.cash_received !== null && saleRow.cash_received !== undefined
             ? parseFloat(saleRow.cash_received)
@@ -114,6 +116,8 @@ export class TicketService {
         s.discount_type,
         s.discount_value,
         s.discount_amount,
+        s.tax_rate,
+        s.tax_amount,
         s.cash_received,
         s.change_given,
         s.location,

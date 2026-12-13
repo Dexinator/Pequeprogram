@@ -60,6 +60,8 @@ export interface CreateSaleData {
   notes?: string;
   discount_type?: DiscountType | null;
   discount_value?: number;
+  /** La cajera marcó la casilla del IVA: el 16% se suma al total. */
+  apply_tax?: boolean;
   /** Efectivo entregado por el cliente. null/omitido = no se capturó. */
   cash_received?: number | null;
 }
@@ -74,6 +76,10 @@ export interface Sale {
   discount_type?: DiscountType | null;
   discount_value?: number;
   discount_amount?: number;
+  /** Tasa de impuesto aplicada en porcentaje. 0 = la venta no llevó IVA. */
+  tax_rate?: number;
+  /** Impuesto en pesos, ya incluido en total_amount. */
+  tax_amount?: number;
   cash_received?: number | null;
   change_given?: number | null;
   payment_method: string;

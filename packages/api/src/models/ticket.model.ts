@@ -63,6 +63,10 @@ export interface TicketTotals {
   discount_type: 'percentage' | 'fixed_amount' | null;
   discount_value: number;
   discount_amount: number;
+  /** Tasa de impuesto en porcentaje. 0 = la venta no llevó IVA, no se imprime. */
+  tax_rate: number;
+  /** Impuesto en pesos, ya sumado en `total`. */
+  tax_amount: number;
   total: number;
   /** Efectivo recibido del cliente. null = no se capturó, no se imprime. */
   cash_received: number | null;

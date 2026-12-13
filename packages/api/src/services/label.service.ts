@@ -115,10 +115,22 @@ export class LabelService {
     for (const key of SIZE_FEATURE_KEYS) {
       const value = features[key];
       if (value !== undefined && value !== null && value !== '') {
-        return `Talla ${value}`;
+        return `Talla ${this.soloCentimetros(String(value))}`;
       }
     }
     return null;
+  }
+
+  // En calzado la etiqueta debe decir los centímetros, no la edad: es lo que
+  // la clienta compara contra el pie, y es lo que pidió Pablo. El catálogo
+  // guarda los dos datos en el mismo valor ("4-5a 16.5-17cm"), así que aquí se
+  // imprime solo el tramo en centímetros. Las tallas que no traen centímetros
+  // (la ropa: "6m", "Ch 10-11", "S") salen completas, sin tocar.
+  private soloCentimetros(size: string): string {
+    const limpio = size.trim();
+    const partes = limpio.split(/\s+/);
+    const ultima = partes[partes.length - 1];
+    return /cm$/i.test(ultima) ? ultima : limpio;
   }
 
   private mapModality(modality: string | null | undefined, sku: string): LabelModality {

@@ -4053,3 +4053,110 @@ No era una falla. El recuadro verde de "Liquidar y generar la venta" aparece
 veía es el del panel de abonos, que aparece cuando todavía se debe. En staging no
 había ningún apartado con saldo cero —el atorado, el #2, vive en producción— así
 que no tenía dónde verlo hasta este despliegue.
+
+---
+
+## 9 de diciembre de 2026 — Las tallas de calzado en centímetros y el IVA opcional
+
+Pablo contestó el 8 de diciembre las tres decisiones que la migración 051 dejó
+abiertas, y de paso pidió el alcance del IVA. Todo esto va a **staging** para que
+lo pruebe; producción sigue en v72 hasta que dé el visto bueno.
+
+### Lo que contestó
+
+1. **Números sueltos de calzado:** "deben de ser edades los de 0 a 7 en años y de
+   9, 12 y 18 son meses porque en ningún lado tengo tallas más allá de 8 años".
+   Y además: *en la etiqueta lo que debe imprimirse son los centímetros, no la
+   edad*, igual que lo que ofrece el valuador.
+2. **`Ch 10` vs `Ch 10-11`:** "nos quedamos con lo que hoy ofrece el valuador",
+   o sea las formas con rango.
+3. **Dama:** "sí, efectivamente Ch es S y G es L".
+4. **IVA:** solo en algunas ventas, cuando el cliente lo pida; **se suma el 16%**
+   porque los precios no lo incluyen; es *solo para que el ticket lo muestre*
+   (no es facturación con RFC ni timbrado); y lo decide la cajera con una casilla.
+
+### La causa raíz que faltaba: el catálogo, no los datos
+
+Después de la 051 volvieron a aparecer artículos con talla `"23 cm"` —el 4 y el
+8 de diciembre—. No fue que la 051 los hubiera dejado: es que
+`clothing_sizes` tenía el renglón `"23 cm"` con espacio mientras el resto de la
+escalera va pegada (`21cm`, `22cm`, `24cm`, `25cm`), así que **cada captura nueva
+recreaba el duplicado**. Limpiar los datos sin arreglar el catálogo era barrer
+con la llave abierta.
+
+Y hay un segundo catálogo que decía otra cosa: `feature_definitions.options` de
+la talla seguía ofreciendo las formas viejas (`"6 meses"`, `"2 años"`, `"CH"`,
+`"G"`, `"XG"`) y en calzado estaba **vacío**. Hoy la captura de ropa no usa ese
+camino —`ClothingProductForm` pide `/api/clothing/sizes`, que lee
+`clothing_sizes`—, pero es el mismo duplicado esperando a que alguien lo use.
+
+### Migración 052 — las tallas, cerradas
+
+Cinco pasos, todos idempotentes, en una transacción:
+
+1. El catálogo: `"23 cm"` → `"23cm"`, más los artículos capturados con esa forma
+   entre la 051 y hoy.
+2. **Calzado:** el número suelto es la edad, y cada escalón del catálogo lleva la
+   edad con sus centímetros, así que `"4"` (4 años) pasa a `"4-5a 16.5-17cm"`.
+   El mapa completo: `0`→`0-6m 8-10cm`, `9`→`9-12m 11.5-12cm`,
+   `12`→`12-18m 12.5-13cm`, `18`→`18-24m 13.5-14cm`, `2`→`2-3a 14.5-15cm`,
+   `3`→`3-4a 15.5-16cm`, `4`→`4-5a 16.5-17cm`, `5`→`5-6a 17.5-18cm`,
+   `6`→`6-7a 18.5-19cm`, `7`→`7-8a 19.5-20cm`. Son **139 artículos** en
+   producción (eran 106 cuando se contaron en la 051).
+3. **Ropa de niño y niña:** gana la forma con rango — `Ch 10`→`Ch 10-11`,
+   `M 12`→`M 12-13`, `G 14`→`G 14-15`. Son **376 artículos**.
+4. **Dama y maternidad:** `XCH`→`XS`, `CH`→`S`, `G`→`L`, `XG`→`XL`. Son 6.
+5. `feature_definitions.options` queda diciendo lo mismo que `clothing_sizes`,
+   deduciendo el grupo del nombre de la subcategoría igual que
+   `clothing.service.ts` (`getCategoryGroupBySubcategory`).
+
+Probada en local sembrando las 22 variantes de producción: corrigió las que
+debía, dejó intactas `"6m"`, `"21cm"`, `"M"` y un `"12"` suelto en una
+subcategoría de ropa (fuera de calzado no hay cómo saber qué significa), y la
+segunda corrida no cambió nada.
+
+### La etiqueta imprime los centímetros
+
+`label.service.ts` guardaba `Talla ${valor}` tal cual, lo que en calzado habría
+impreso `Talla 4-5a 16.5-17cm`. Ahora, cuando el valor termina en centímetros, se
+imprime **solo ese tramo**: `Talla 16.5-17cm`. La ropa no cambia — `Talla 6m`,
+`Talla Ch 10-11`, `Talla S` salen completas. Verificado contra el API local:
+`CMNP002` (calzado) → `Talla 16.5-17cm`; `MBCP001` (pantalón) → `Talla Ch 10-11`.
+
+### Migración 053 y el IVA opcional
+
+`sales` gana dos columnas, las dos en 0 por omisión: `tax_rate` (la tasa en
+porcentaje) y `tax_amount` (el impuesto en pesos, ya incluido en
+`total_amount`). Se guarda **la tasa además del importe** porque el 16% puede
+cambiar y un ticket reimpreso el año que entra tiene que seguir diciendo lo que
+se cobró ese día.
+
+El cálculo vive en `resolveTaxAmount` (`sales.model.ts`), al lado de
+`resolveDiscountAmount`, y se aplica sobre la **base ya neta de descuento**: es
+lo que de verdad se cobra. Detalle que habría roto la mitad de las ventas: el
+controlador arma el `payment_detail` de los pagos simples a partir del total, y
+el servicio valida que los pagos cuadren — así que el impuesto tuvo que entrar
+**también** en ese cálculo del controlador.
+
+En el mostrador: una casilla *"Agregar IVA (16%)"* en la pantalla de pago, con la
+advertencia de que los precios no lo incluyen y que marcarla sube el total. El
+desglose aparece ahí, en el resumen antes de cobrar, en el detalle del historial
+y en el ticket (`Subtotal` / `Descuento` / `IVA (16%)` / `TOTAL`).
+
+**Devoluciones:** si la venta se cobró con IVA, la devolución lo regresa también
+—el cliente pagó ese impuesto—, aplicando la tasa que tenía *esa* venta y no la
+de hoy. Probado: venta de $100 sin IVA devuelve $100; venta de $116 con IVA
+devuelve $116.
+
+Pruebas contra el API local: $60 con IVA → $69.60 (tasa 16, IVA 9.60); $60 con
+10% de descuento y IVA → $62.64 (descuento 6.00, IVA 8.64); sin casilla → $100
+con tasa e importe en cero; un pago mixto que no cubre el IVA se rechaza con el
+descuadre; y el `ticket-payload` sale con `tax_rate: 16, tax_amount: 9.6`.
+
+### Lo que falta para que el IVA se vea impreso
+
+El renglón del IVA en el ticket lo dibuja el **print-bridge**, que corre en la PC
+de la caja y no se despliega por Vercel ni Heroku: hay que actualizarlo a mano
+ahí. Mientras no se haga, una venta con IVA se cobra bien y el total impreso es
+el correcto, pero el ticket no desglosa el renglón (el esquema del bridge trae
+`tax_rate` y `tax_amount` con default 0, así que un bridge viejo no se rompe).

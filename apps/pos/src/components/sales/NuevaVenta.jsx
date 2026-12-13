@@ -9,6 +9,10 @@ import SaleConfirmation from './SaleConfirmation';
 const salesService = new SalesService();
 const clientService = new ClientService();
 
+// IVA mexicano. El backend tiene el mismo número y es el que manda; aquí solo
+// se usa para que la cajera vea el desglose antes de cobrar.
+const TASA_IVA = 16;
+
 export default function NuevaVenta() {
   const [currentStep, setCurrentStep] = useState(1);
   const [cart, setCart] = useState([]);
@@ -17,6 +21,8 @@ export default function NuevaVenta() {
   const [paymentDetails, setPaymentDetails] = useState([]);
   const [discountType, setDiscountType] = useState('none'); // 'none' | 'percentage' | 'fixed_amount'
   const [discountValue, setDiscountValue] = useState(0);
+  // El cliente pidió el IVA. Los precios no lo traen, así que se suma al total.
+  const [applyTax, setApplyTax] = useState(false);
   // Efectivo que entregó el cliente. Opcional: vacío = no se capturó y la venta
   // se cobra igual que siempre. Se manda al backend, que calcula el cambio.
   const [cashReceived, setCashReceived] = useState('');
@@ -43,8 +49,14 @@ export default function NuevaVenta() {
   };
 
   const discountAmount = computeDiscountAmount(subtotal, discountType, discountValue);
-  // Total neto a pagar (lo que valida los pagos)
-  const cartTotal = Math.round((subtotal - discountAmount) * 100) / 100;
+  // Base gravable: el IVA se calcula sobre lo que de verdad se cobra, o sea ya
+  // neto de descuento (misma cuenta que el backend).
+  const baseGravable = Math.round((subtotal - discountAmount) * 100) / 100;
+  const taxAmount = applyTax
+    ? Math.round(baseGravable * (TASA_IVA / 100) * 100) / 100
+    : 0;
+  // Total a pagar, con IVA si se marcó (lo que valida los pagos)
+  const cartTotal = Math.round((baseGravable + taxAmount) * 100) / 100;
 
   // Cuánto se cobra en efectivo (para el cambio): en mixto es el renglón de
   // efectivo, no el total de la venta.
@@ -96,6 +108,7 @@ export default function NuevaVenta() {
         notes: '',
         discount_type: discountType === 'none' ? null : discountType,
         discount_value: discountType === 'none' ? 0 : (parseFloat(discountValue) || 0),
+        apply_tax: applyTax,
         cash_received: parseFloat(cashReceived) > 0 ? parseFloat(cashReceived) : null
       };
 
@@ -122,6 +135,7 @@ export default function NuevaVenta() {
     setPaymentDetails([]);
     setDiscountType('none');
     setDiscountValue(0);
+    setApplyTax(false);
     setCashReceived('');
     setSaleComplete(false);
     setCompletedSale(null);
@@ -200,6 +214,10 @@ export default function NuevaVenta() {
             discountValue={discountValue}
             setDiscountValue={setDiscountValue}
             discountAmount={discountAmount}
+            applyTax={applyTax}
+            setApplyTax={setApplyTax}
+            taxRate={TASA_IVA}
+            taxAmount={taxAmount}
             client={client}
             paymentMethod={paymentMethod}
             setPaymentMethod={setPaymentMethod}
@@ -231,22 +249,28 @@ export default function NuevaVenta() {
                     <span>${(item.unit_price * item.quantity_sold).toFixed(2)}</span>
                   </div>
                 ))}
-                {discountAmount > 0 && (
-                  <>
-                    <div className="border-t pt-2 flex justify-between text-sm text-gray-600">
-                      <span>Subtotal</span>
-                      <span>${subtotal.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-sm text-red-600">
-                      <span>
-                        Descuento
-                        {discountType === 'percentage' ? ` (${parseFloat(discountValue) || 0}%)` : ''}
-                      </span>
-                      <span>-${discountAmount.toFixed(2)}</span>
-                    </div>
-                  </>
+                {(discountAmount > 0 || taxAmount > 0) && (
+                  <div className="border-t pt-2 flex justify-between text-sm text-gray-600">
+                    <span>Subtotal</span>
+                    <span>${subtotal.toFixed(2)}</span>
+                  </div>
                 )}
-                <div className={`${discountAmount > 0 ? '' : 'border-t'} pt-2 flex justify-between font-semibold`}>
+                {discountAmount > 0 && (
+                  <div className="flex justify-between text-sm text-red-600">
+                    <span>
+                      Descuento
+                      {discountType === 'percentage' ? ` (${parseFloat(discountValue) || 0}%)` : ''}
+                    </span>
+                    <span>-${discountAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                {taxAmount > 0 && (
+                  <div className="flex justify-between text-sm text-gray-700">
+                    <span>IVA ({TASA_IVA}%)</span>
+                    <span>${taxAmount.toFixed(2)}</span>
+                  </div>
+                )}
+                <div className={`${discountAmount > 0 || taxAmount > 0 ? '' : 'border-t'} pt-2 flex justify-between font-semibold`}>
                   <span>Total</span>
                   <span>${cartTotal.toFixed(2)}</span>
                 </div>

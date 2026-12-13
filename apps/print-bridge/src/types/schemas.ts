@@ -45,6 +45,9 @@ export const ticketPayloadSchema = z.object({
     discount_type: z.enum(['percentage', 'fixed_amount']).nullable().default(null),
     discount_value: z.number().default(0),
     discount_amount: z.number().default(0),
+    // IVA opcional, con default por la misma razón: un API anterior no lo manda.
+    tax_rate: z.number().default(0),
+    tax_amount: z.number().default(0),
     total: z.number(),
     // Efectivo recibido / cambio: igual que el descuento, con default para
     // retrocompatibilidad con un API que aún no los mande.

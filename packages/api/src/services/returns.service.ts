@@ -110,7 +110,7 @@ export class ReturnsService {
       await dbClient.query('BEGIN');
 
       const saleResult = await dbClient.query(
-        'SELECT id, client_id, location FROM sales WHERE id = $1',
+        'SELECT id, client_id, location, tax_rate FROM sales WHERE id = $1',
         [data.sale_id]
       );
       if (saleResult.rows.length === 0) {
@@ -177,6 +177,14 @@ export class ReturnsService {
       }
 
       totalAmount = Math.round(totalAmount * 100) / 100;
+
+      // Si la venta se cobró con IVA, la devolución lo regresa también: el
+      // cliente pagó el impuesto sobre esos artículos. Se aplica la tasa que
+      // tenía la venta, no la de hoy, porque es el dinero que entró.
+      const tasaVenta = parseFloat(sale.tax_rate) || 0;
+      if (tasaVenta > 0) {
+        totalAmount = Math.round(totalAmount * (1 + tasaVenta / 100) * 100) / 100;
+      }
 
       // Devolver en crédito exige cliente registrado: si no, no hay a quién
       // abonarle el saldo.
