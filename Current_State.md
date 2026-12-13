@@ -4160,3 +4160,49 @@ de la caja y no se despliega por Vercel ni Heroku: hay que actualizarlo a mano
 ahí. Mientras no se haga, una venta con IVA se cobra bien y el total impreso es
 el correcto, pero el ticket no desglosa el renglón (el esquema del bridge trae
 `tax_rate` y `tax_amount` con default 0, así que un bridge viejo no se rompe).
+
+### 13 de diciembre de 2026 — A producción, y la prueba de que el catálogo era la causa
+
+Pablo dio el visto bueno el 10 de diciembre ("ok sí está bien, solamente queda
+pendiente el desglose de IVA junto con lo de la impresora y scanner de la
+máquina"), y con autorización se subió todo a producción.
+
+**Antes de aplicar nada, el inventario volvía a estar sucio.** El desplegable
+había subido otra vez de 38 a **51 tallas**: entre el 11 y el 12 de diciembre se
+capturaron **48 prendas de niña** con las formas largas (`"6 meses"`,
+`"4 años"`, `"0-3 meses"`). Todas nuevas, todas posteriores a la limpieza del 4.
+Es la confirmación de que el problema nunca fueron los datos sino los catálogos:
+mientras `feature_definitions.options` siguiera ofreciendo las formas viejas, el
+filtro se volvía a ensuciar solo.
+
+Por qué se usó ese camino: el valuador pregunta al API si la subcategoría es de
+ropa para decidir qué formulario mostrar, y `checkIsClothingCategory`
+(`apps/valuador/src/services/clothing.service.ts`) **devuelve `false` cuando la
+llamada falla** — un 401 o un parpadeo de red bastan para caer al formulario
+genérico, que leía las opciones viejas. Con las dos listas alineadas da igual
+por cuál camino entre la captura: las dos ofrecen lo mismo.
+
+**Lo aplicado, en una transacción, con respaldo previo** (`respaldo_052` con los
+2 734 artículos de ropa y sus tallas, `respaldo_052_catalogos` con los dos
+catálogos):
+
+- **051 otra vez** (es idempotente): 20 de meses, 23 de años, 5 de "0-3 meses" y
+  5 de "23 cm" — las 48 nuevas más los zapatos capturados con el renglón malo.
+- **052**: 1 renglón del catálogo, **151** de calzado, **412** de ropa,
+  **7** de dama y **9** listas de opciones.
+- **053**: las dos columnas del IVA.
+
+**Resultado verificado:** producción quedó con **36 tallas distintas** y ninguna
+fuera de `clothing_sizes` (la consulta de control devuelve cero filas).
+
+**Código:** API en **release 73** (`88f6f0f1`), health `database:"ok"`; bundle
+del POS de producción `POSDashboard.DunphpQn.js`, con la casilla del IVA, la
+liquidación del apartado y el "Vigente por un año".
+
+Sigue pendiente **solo** el renglón del IVA en el ticket impreso, que es
+actualizar el print-bridge en la PC de la caja (`git pull`, `npm run build`,
+reiniciar el servicio `EntrepequesPrintBridge`): no cambió ninguna dependencia
+ni configuración, así que se puede hacer en remoto. La segunda máquina sí es
+presencial, y ahí ojo con `CORS_ORIGINS` del `.env`: el que trae el README
+apunta a URLs de Vercel que ya no existen; hay que copiar el de la máquina que
+ya funciona.
