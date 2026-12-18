@@ -4284,3 +4284,22 @@ Todo en staging: API **release 60** (`c30076ca`), POS `POSDashboard.DHw1CZb8.js`
 valuador `NuevaValuacion.wmKsV1nb.js`. Producción sigue en la release 73, con
 **18 artículos** capturados el 15 y 16 que necesitan la relimpieza (volver a
 correr la 052, que es idempotente).
+
+### 18 de diciembre de 2026 (tarde) — El despliegue a producción quedó a medias
+
+Con autorización explícita se subió todo a producción. **El API y la base sí; dos de los tres frontales no.**
+
+**Lo que quedó arriba:**
+- Relimpieza de tallas: se volvieron a correr las migraciones 051 y 052 contra producción, con respaldo previo en `respaldo_054` (2 922 renglones de ropa). La 051 no encontró nada (ese camino ya estaba cerrado); la 052 corrigió **9 de calzado y 19 de ropa**. Producción quedó en **36 tallas distintas, ninguna fuera de `clothing_sizes`**.
+- API en Heroku: **release 74** (`c30076ca`), `/api/health` con `database:"ok"`.
+- POS de producción: bundle `POSDashboard.BNeX_m0J.js`, ya contiene "Solo con notas". La pestaña "Nos vendió" y el filtro de notas están vivos.
+
+**Lo que NO se publicó:**
+- **Valuador** (`pequeprogram-valuador-unified.vercel.app`): sigue sirviendo `NuevaValuacion.DanJ86ZV.js`, sin el separador `\u001f`. Se esperó y verificó durante ~8 minutos, en 10 intentos: el hash no cambió. **Esto significa que el arreglo de la captura masiva no está vivo**, y cada uso de la cuadrícula vuelve a truncar tallas.
+- **Tienda** (`www.entrepeques.mx` y `pequeprogram-tienda-unified.vercel.app`): sigue sirviendo `ProductPreparation.D7jzgFS1.js`, sin el arreglo de sesión. Ambos dominios dan el mismo bundle.
+
+**Por qué no se puede arreglar desde aquí:** el POS sí se publicó solo con el mismo push a `main`, así que la conexión con el repositorio funciona al menos para ese proyecto. Pero los proyectos de Pequeprogram **no están en ninguna de las cuentas de Vercel a las que llega el CLI de esta máquina** (`dexins-projects` ni `dexinathors-projects`): se revisaron las dos, y las tres páginas de proyectos, sin un solo resultado. Hay que entrar a Vercel con la cuenta correcta y darle *Redeploy* al último commit de `main`, o revisar por qué no se disparó el despliegue automático de esos dos proyectos.
+
+**Aviso a Pablo (enviado):** que no usen la cuadrícula de captura masiva hasta nuevo aviso, porque vuelve a ensuciar el inventario recién limpiado; la captura de uno en uno no tiene el problema.
+
+**Nota de honestidad:** de los tres arreglos, el de la captura masiva y el de clientes están demostrados; el de la sesión de la tienda corrige la causa estructural más probable y quita el efecto destructivo, pero no se pudo reproducir el síntoma.
