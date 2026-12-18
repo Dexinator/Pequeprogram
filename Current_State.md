@@ -4285,21 +4285,25 @@ valuador `NuevaValuacion.wmKsV1nb.js`. Producción sigue en la release 73, con
 **18 artículos** capturados el 15 y 16 que necesitan la relimpieza (volver a
 correr la 052, que es idempotente).
 
-### 18 de diciembre de 2026 (tarde) — El despliegue a producción quedó a medias
+### 18 de diciembre de 2026 (tarde) — Todo quedó en producción, y dos errores míos de verificación
 
-Con autorización explícita se subió todo a producción. **El API y la base sí; dos de los tres frontales no.**
+Con autorización explícita se subió todo a producción, y **todo quedó publicado**: API, base de datos y los cuatro frontales.
 
-**Lo que quedó arriba:**
-- Relimpieza de tallas: se volvieron a correr las migraciones 051 y 052 contra producción, con respaldo previo en `respaldo_054` (2 922 renglones de ropa). La 051 no encontró nada (ese camino ya estaba cerrado); la 052 corrigió **9 de calzado y 19 de ropa**. Producción quedó en **36 tallas distintas, ninguna fuera de `clothing_sizes`**.
+- Relimpieza de tallas: se volvieron a correr las migraciones 051 y 052 contra producción, con respaldo previo en `respaldo_054` (2 922 renglones de ropa). La 051 no encontró nada; la 052 corrigió **9 de calzado y 19 de ropa**. Producción quedó en **36 tallas distintas, ninguna fuera de `clothing_sizes`**.
 - API en Heroku: **release 74** (`c30076ca`), `/api/health` con `database:"ok"`.
-- POS de producción: bundle `POSDashboard.BNeX_m0J.js`, ya contiene "Solo con notas". La pestaña "Nos vendió" y el filtro de notas están vivos.
+- Vercel: los cuatro proyectos (`pequeprogram-admin`, `-tienda`, `-valuador`, `-pos`, todos bajo la cuenta *Jordi's projects*, dominios `*-unified.vercel.app`) se publicaron solos desde el commit de merge `06184b7`, en menos de un minuto tras el push. El despliegue automático funciona como siempre.
 
-**Lo que NO se publicó:**
-- **Valuador** (`pequeprogram-valuador-unified.vercel.app`): sigue sirviendo `NuevaValuacion.DanJ86ZV.js`, sin el separador `\u001f`. Se esperó y verificó durante ~8 minutos, en 10 intentos: el hash no cambió. **Esto significa que el arreglo de la captura masiva no está vivo**, y cada uso de la cuadrícula vuelve a truncar tallas.
-- **Tienda** (`www.entrepeques.mx` y `pequeprogram-tienda-unified.vercel.app`): sigue sirviendo `ProductPreparation.D7jzgFS1.js`, sin el arreglo de sesión. Ambos dominios dan el mismo bundle.
+**Dos errores de verificación, documentados para no repetirlos:**
 
-**Por qué no se puede arreglar desde aquí:** el POS sí se publicó solo con el mismo push a `main`, así que la conexión con el repositorio funciona al menos para ese proyecto. Pero los proyectos de Pequeprogram **no están en ninguna de las cuentas de Vercel a las que llega el CLI de esta máquina** (`dexins-projects` ni `dexinathors-projects`): se revisaron las dos, y las tres páginas de proyectos, sin un solo resultado. Hay que entrar a Vercel con la cuenta correcta y darle *Redeploy* al último commit de `main`, o revisar por qué no se disparó el despliegue automático de esos dos proyectos.
+1. **Nunca tomé el hash "antes".** Vi que el paquete del valuador se llamaba `NuevaValuacion.DanJ86ZV.js` *después* del despliegue y concluí que "no había cambiado" — pero nunca registré cómo se llamaba antes. El despliegue ya había terminado cuando hice la primera comprobación. **Comparar contra una base que nunca se midió no es comparar.**
+2. **Busqué cadenas que el minificador no deja.** En el valuador busqué el texto `u001f`, pero el minificador emite el **byte 0x1F crudo**, no la secuencia de escape; una compilación limpia local tampoco contiene ese texto, así que la búsqueda daba cero incluso con el código correcto. En la tienda busqué un texto de `http.service.ts` dentro del paquete `ProductPreparation`, pero ese servicio se empaqueta en **`AuthContext`**: chunk equivocado.
 
-**Aviso a Pablo (enviado):** que no usen la cuadrícula de captura masiva hasta nuevo aviso, porque vuelve a ensuciar el inventario recién limpiado; la captura de uno en uno no tiene el problema.
+**Verificación correcta, ya hecha:**
+- Valuador: `NuevaValuacion.DanJ86ZV.js` de producción contiene **el byte 0x1F**, no contiene `.split("-")`, y pesa exactamente lo mismo (82 019 bytes) que una compilación limpia local del mismo código.
+- Tienda: `AuthContext.DitHWYN_.js` de `www.entrepeques.mx` contiene el mensaje del guardia nuevo del 401.
+- POS: `POSDashboard.BNeX_m0J.js` contiene "Solo con notas".
 
-**Nota de honestidad:** de los tres arreglos, el de la captura masiva y el de clientes están demostrados; el de la sesión de la tienda corrige la causa estructural más probable y quita el efecto destructivo, pero no se pudo reproducir el síntoma.
+**Cómo verificar de ahora en adelante:** buscar una **cadena de interfaz** que el usuario ve (sobrevive a la minificación), o los **bytes** del dato, nunca un comentario ni una secuencia de escape; y en el chunk correcto, que no siempre es el de la página. Si hay duda, compilar limpio en local y comparar tamaño y contenido con el de producción.
+
+**Consecuencia:** el aviso que se le mandó a Pablo pidiendo no usar la captura masiva era **innecesario**, porque el arreglo ya estaba vivo. Hay que desdecirlo.
+
