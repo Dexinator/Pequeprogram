@@ -361,5 +361,9 @@ async function loadValuations(clientId) {
   const token = localStorage.getItem('entrepeques_auth_token');
   if (token) http.setAuthToken(token);
   const response = await http.get('/valuations', { client_id: clientId, limit: 50 });
-  return response?.data || [];
+  // Este endpoint NO envuelve en { success, data }: responde
+  // { valuations, total } tal cual (valuation.controller.ts → getValuations).
+  // Leer `data` devolvía undefined, así que la pestaña salía siempre vacía
+  // aunque el cliente sí nos hubiera vendido.
+  return response?.valuations || response?.data || [];
 }

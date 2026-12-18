@@ -24,6 +24,7 @@ export interface ListClientsParams {
   limit?: number;
   search?: string;
   with_credit?: boolean;
+  with_notes?: boolean;
   sort_by?: 'name' | 'credit' | 'created';
   sort_dir?: 'asc' | 'desc';
 }
@@ -77,6 +78,7 @@ export class ClientService {
       if (params.limit) query.limit = params.limit;
       if (params.search) query.search = params.search;
       if (params.with_credit) query.with_credit = true;
+      if (params.with_notes) query.with_notes = true;
       if (params.sort_by) query.sort_by = params.sort_by;
       if (params.sort_dir) query.sort_dir = params.sort_dir;
 

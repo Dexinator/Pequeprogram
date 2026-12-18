@@ -50,6 +50,7 @@ export const listClients = asyncHandler(async (req: Request, res: Response) => {
   const offset = (page - 1) * limit;
   const search = (req.query.search as string || '').trim();
   const withCredit = req.query.with_credit === 'true';
+  const withNotes = req.query.with_notes === 'true';
 
   const sortable: Record<string, string> = {
     name: 'c.name',
@@ -77,6 +78,12 @@ export const listClients = asyncHandler(async (req: Request, res: Response) => {
 
   if (withCredit) {
     where.push('c.store_credit > 0');
+  }
+
+  // Clientes con alguna anotación. Se descartan las notas en blanco: una nota
+  // de puros espacios no es una nota, y desde el mostrador se lee como ruido.
+  if (withNotes) {
+    where.push("c.notes IS NOT NULL AND trim(c.notes) <> ''");
   }
 
   const whereSql = where.join(' AND ');

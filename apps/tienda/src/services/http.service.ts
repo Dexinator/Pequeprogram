@@ -67,6 +67,28 @@ export class HttpService {
     console.log('✅ Token configurado en headers HTTP');
   }
 
+  /**
+   * Encabezados de ESTA petición, con el token leído en el momento de mandarla.
+   *
+   * Antes el token se leía una sola vez, al construir el servicio, y se
+   * guardaba en `this.headers`. Como los servicios son singletons de módulo
+   * (`export const storeService = new StoreService()`), una instancia creada
+   * antes de que existiera el token mandaba TODAS sus peticiones sin
+   * credencial: el API contestaba 401 y la pantalla cerraba la sesión sola,
+   * aunque el token estuviera perfectamente vigente en el navegador. Leerlo
+   * en cada petición elimina ese caso de raíz.
+   */
+  private peticion(): { headers: HeadersInit; conToken: boolean } {
+    const token = typeof window !== 'undefined' && typeof localStorage !== 'undefined'
+      ? localStorage.getItem('entrepeques_auth_token')
+      : null;
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    return { headers, conToken: !!token };
+  }
+
   // Limpiar el token de autenticación
   clearAuthToken() {
     console.log('🔧 HttpService.clearAuthToken() - Limpiando token...');
@@ -84,9 +106,22 @@ export class HttpService {
    * la ruta de retorno. Es público porque la subida de imágenes usa `fetch`
    * directo (multipart) y necesita el mismo tratamiento.
    */
-  handleUnauthorized() {
+  handleUnauthorized(conToken: boolean = true) {
+    // Un 401 de una petición que salió SIN credencial no significa que la
+    // sesión haya caducado: significa que esa llamada se hizo mal. Cerrar la
+    // sesión ahí es lo que sacaba al usuario de "preparar productos" a media
+    // captura. Se registra para poder encontrar la llamada culpable, pero no
+    // se toca lo que el usuario tiene guardado.
+    if (!conToken) {
+      console.error(
+        '🚫 401 en una petición enviada sin token: NO se cierra la sesión. ' +
+        'Revisa qué llamada salió sin credencial.'
+      );
+      return;
+    }
+
     console.log('🚫 Error 401: No autorizado - manejando...');
-    
+
     // Limpiar token inválido
     this.clearAuthToken();
     
@@ -142,11 +177,11 @@ export class HttpService {
 
     const fullUrl = `${this.baseUrl}${endpoint}${queryString}`;
     console.log(`📡 URL completa: ${fullUrl}`);
-    console.log(`📡 Headers que se enviarán:`, this.headers);
 
+    const { headers, conToken } = this.peticion();
     const response = await fetch(fullUrl, {
       method: 'GET',
-      headers: this.headers,
+      headers,
     });
 
     console.log(`📡 Respuesta recibida:`, {
@@ -190,7 +225,7 @@ export class HttpService {
       // Si es un error 401, redirigir a login
       if (response.status === 401) {
         console.error('🚫 Error 401 detectado, iniciando redirección a login...');
-        this.handleUnauthorized();
+        this.handleUnauthorized(conToken);
       }
       
       throw error;
@@ -209,15 +244,13 @@ export class HttpService {
       return {} as T;
     }
 
-    console.log(`Realizando petición POST a ${this.baseUrl}${endpoint}`, {
-      data,
-      headers: this.headers
-    });
+    console.log(`Realizando petición POST a ${this.baseUrl}${endpoint}`, { data });
 
     try {
+      const { headers, conToken } = this.peticion();
       const response = await fetch(`${this.baseUrl}${endpoint}`, {
         method: 'POST',
-        headers: this.headers,
+        headers,
         body: JSON.stringify(data)
       });
 
@@ -256,7 +289,7 @@ export class HttpService {
         
         // Si es un error 401, redirigir a login
         if (response.status === 401) {
-          this.handleUnauthorized();
+          this.handleUnauthorized(conToken);
         }
         
         throw error;
@@ -279,16 +312,17 @@ export class HttpService {
       return {} as T;
     }
 
+    const { headers, conToken } = this.peticion();
     const response = await fetch(`${this.baseUrl}${endpoint}`, {
       method: 'PUT',
-      headers: this.headers,
+      headers,
       body: JSON.stringify(data),
     });
 
     if (!response.ok) {
       // Si es un error 401, redirigir a login
       if (response.status === 401) {
-        this.handleUnauthorized();
+        this.handleUnauthorized(conToken);
       }
       throw new Error(`Error en la petición: ${response.status} ${response.statusText}`);
     }
@@ -304,14 +338,15 @@ export class HttpService {
       return {} as T;
     }
 
+    const { headers, conToken } = this.peticion();
     const response = await fetch(`${this.baseUrl}${endpoint}`, {
       method: 'DELETE',
-      headers: this.headers,
+      headers,
     });
 
     if (!response.ok) {
       if (response.status === 401) {
-        this.handleUnauthorized();
+        this.handleUnauthorized(conToken);
       }
       throw new Error(`Error en la petición: ${response.status} ${response.statusText}`);
     }

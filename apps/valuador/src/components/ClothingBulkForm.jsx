@@ -1,6 +1,22 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { clothingService } from '../services/clothing.service';
 
+// La cuadrícula guarda cada casilla bajo una clave que junta la calidad con la
+// talla. Esa clave se armaba con un guion y se deshacía con split('-'), lo que
+// partía también las tallas que llevan guion: "economico-Ch 10-11" devolvía la
+// talla "Ch 10", y "economico-4-5a 16.5-17cm" devolvía "4". Así se guardaron
+// durante meses las tallas truncadas que ensuciaban el filtro del inventario:
+// solo se corrompían las tallas con guion, por eso "6m", "21cm" y "S" nunca
+// fallaron. Se usa un separador que no puede aparecer ni en la calidad ni en
+// la talla (separador de unidad, no se teclea).
+const SEPARADOR = '\u001f';
+const armarClave = (calidad, talla) => `${calidad}${SEPARADOR}${talla}`;
+const partirClave = (clave) => {
+  const corte = clave.indexOf(SEPARADOR);
+  if (corte === -1) return [clave, ''];
+  return [clave.slice(0, corte), clave.slice(corte + SEPARADOR.length)];
+};
+
 const ClothingBulkForm = ({ subcategoryId, categoryGroup, onAddProducts, onCancel }) => {
   const [garmentTypes, setGarmentTypes] = useState([]);
   const [sizes, setSizes] = useState([]);
@@ -88,7 +104,7 @@ const ClothingBulkForm = ({ subcategoryId, categoryGroup, onAddProducts, onCance
     });
 
     Object.entries(distribution).forEach(([key, value]) => {
-      const [quality, size] = key.split('-');
+      const [quality, size] = partirClave(key);
       const quantity = parseInt(value) || 0;
       
       qualityTotals[quality] = (qualityTotals[quality] || 0) + quantity;
@@ -105,7 +121,7 @@ const ClothingBulkForm = ({ subcategoryId, categoryGroup, onAddProducts, onCance
     let totalSale = 0;
 
     Object.entries(distribution).forEach(([key, value]) => {
-      const [quality] = key.split('-');
+      const [quality] = partirClave(key);
       const quantity = parseInt(value) || 0;
       
       if (prices[quality]) {
@@ -123,7 +139,7 @@ const ClothingBulkForm = ({ subcategoryId, categoryGroup, onAddProducts, onCance
   }, [distribution, prices]);
 
   const handleDistributionChange = (quality, size, value) => {
-    const key = `${quality}-${size}`;
+    const key = armarClave(quality, size);
     setDistribution(prev => ({
       ...prev,
       [key]: value
@@ -149,7 +165,7 @@ const ClothingBulkForm = ({ subcategoryId, categoryGroup, onAddProducts, onCance
     Object.entries(distribution).forEach(([key, value]) => {
       const quantity = parseInt(value) || 0;
       if (quantity > 0) {
-        const [quality, size] = key.split('-');
+        const [quality, size] = partirClave(key);
         
         // Create a product for this combination
         products.push({
@@ -278,7 +294,7 @@ const ClothingBulkForm = ({ subcategoryId, categoryGroup, onAddProducts, onCance
                         <td key={size.id} className="border p-2">
                           <input
                             type="number"
-                            value={distribution[`${quality}-${size.size_value}`] || ''}
+                            value={distribution[armarClave(quality, size.size_value)] || ''}
                             onChange={(e) => handleDistributionChange(quality, size.size_value, e.target.value)}
                             className="w-full px-2 py-1 text-center border rounded"
                             min="0"

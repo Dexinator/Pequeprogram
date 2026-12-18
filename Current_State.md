@@ -4160,3 +4160,127 @@ de la caja y no se despliega por Vercel ni Heroku: hay que actualizarlo a mano
 ahí. Mientras no se haga, una venta con IVA se cobra bien y el total impreso es
 el correcto, pero el ticket no desglosa el renglón (el esquema del bridge trae
 `tax_rate` y `tax_amount` con default 0, así que un bridge viejo no se rompe).
+
+### 13 de diciembre de 2026 — A producción, y la prueba de que el catálogo era la causa
+
+Pablo dio el visto bueno el 10 de diciembre ("ok sí está bien, solamente queda
+pendiente el desglose de IVA junto con lo de la impresora y scanner de la
+máquina"), y con autorización se subió todo a producción.
+
+**Antes de aplicar nada, el inventario volvía a estar sucio.** El desplegable
+había subido otra vez de 38 a **51 tallas**: entre el 11 y el 12 de diciembre se
+capturaron **48 prendas de niña** con las formas largas (`"6 meses"`,
+`"4 años"`, `"0-3 meses"`). Todas nuevas, todas posteriores a la limpieza del 4.
+Es la confirmación de que el problema nunca fueron los datos sino los catálogos:
+mientras `feature_definitions.options` siguiera ofreciendo las formas viejas, el
+filtro se volvía a ensuciar solo.
+
+Por qué se usó ese camino: el valuador pregunta al API si la subcategoría es de
+ropa para decidir qué formulario mostrar, y `checkIsClothingCategory`
+(`apps/valuador/src/services/clothing.service.ts`) **devuelve `false` cuando la
+llamada falla** — un 401 o un parpadeo de red bastan para caer al formulario
+genérico, que leía las opciones viejas. Con las dos listas alineadas da igual
+por cuál camino entre la captura: las dos ofrecen lo mismo.
+
+**Lo aplicado, en una transacción, con respaldo previo** (`respaldo_052` con los
+2 734 artículos de ropa y sus tallas, `respaldo_052_catalogos` con los dos
+catálogos):
+
+- **051 otra vez** (es idempotente): 20 de meses, 23 de años, 5 de "0-3 meses" y
+  5 de "23 cm" — las 48 nuevas más los zapatos capturados con el renglón malo.
+- **052**: 1 renglón del catálogo, **151** de calzado, **412** de ropa,
+  **7** de dama y **9** listas de opciones.
+- **053**: las dos columnas del IVA.
+
+**Resultado verificado:** producción quedó con **36 tallas distintas** y ninguna
+fuera de `clothing_sizes` (la consulta de control devuelve cero filas).
+
+**Código:** API en **release 73** (`88f6f0f1`), health `database:"ok"`; bundle
+del POS de producción `POSDashboard.DunphpQn.js`, con la casilla del IVA, la
+liquidación del apartado y el "Vigente por un año".
+
+Sigue pendiente **solo** el renglón del IVA en el ticket impreso, que es
+actualizar el print-bridge en la PC de la caja (`git pull`, `npm run build`,
+reiniciar el servicio `EntrepequesPrintBridge`): no cambió ninguna dependencia
+ni configuración, así que se puede hacer en remoto. La segunda máquina sí es
+presencial, y ahí ojo con `CORS_ORIGINS` del `.env`: el que trae el README
+apunta a URLs de Vercel que ya no existen; hay que copiar el de la máquina que
+ya funciona.
+
+---
+
+## 18 de diciembre de 2026 — La causa raíz de las tallas era una línea de código
+
+Pablo reportó tres cosas entre el 15 y el 16: la sesión que se cae en preparar
+productos, que en clientes no aparece lo que nos vendió, y que **las etiquetas
+de calzado a veces siguen imprimiendo "talla 9"**. Lo tercero destapó lo demás.
+
+### El error: `key.split('-')` en la captura masiva
+
+`ClothingBulkForm.jsx` guarda cada casilla de la cuadrícula bajo una clave que
+junta calidad y talla con un guion, y la deshacía así:
+
+```js
+const key = `${quality}-${size}`;      // al escribir
+const [quality, size] = key.split('-'); // al leer  ← el error
+```
+
+Cualquier talla con guion perdía todo lo que seguía al primero:
+
+| se capturó | se guardó |
+|---|---|
+| `Ch 10-11` | `Ch 10` |
+| `M 12-13` | `M 12` |
+| `4-5a 16.5-17cm` | `4` |
+| `9-12m 11.5-12cm` | `9` |
+
+**Esto explica el patrón entero que llevábamos tres semanas persiguiendo.** Solo
+se corrompían las tallas con guion: por eso `6m`, `21cm` y `S` nunca fallaron, y
+por eso los números sueltos eran exactamente `0, 2, 3, 4, 5, 6, 7, 9, 12, 18` —
+el pedazo anterior al primer guion de los diez primeros escalones del catálogo
+de calzado, ni uno más.
+
+Dos consecuencias. La conversión de la migración 052 era correcta por
+casualidad: Pablo leyó esos números como edades y lo son, porque cada escalón
+del catálogo empieza por la edad, así que el mapeo deshizo el truncamiento
+exactamente. Y los catálogos **nunca fueron la causa** — alinearlos no sobró,
+pero no detenía nada: las capturas masivas del 15 y 16 de diciembre volvieron a
+ensuciar 18 artículos, y eso es lo que Pablo vio en las etiquetas (un artículo
+con talla `9` imprime `Talla 9` porque no hay centímetros que mostrar).
+
+La clave ahora se arma y se parte con un separador que no puede aparecer en
+ninguno de los dos valores (`\u001f`). Probado con las tallas reales: todas van
+y vuelven idénticas; el código anterior devolvía `Ch 10` y `4`.
+
+### Clientes: la pestaña "Nos vendió" nunca mostró nada
+
+Existía desde hace tiempo, pero leía `response.data` y ese endpoint **no**
+envuelve en `{ success, data }`: `getValuations` responde `{ valuations, total }`
+tal cual. Siempre era `undefined`, así que la tabla salía vacía aunque el
+cliente tuviera decenas de valuaciones. Comprobado contra el API local: un
+cliente con 41 valuaciones devolvía 0 filas, ahora devuelve las 41.
+
+Y se agregó el filtro **"Solo con notas"** en el listado, junto al de crédito a
+favor, descartando las notas en blanco (26 clientes → 1 en la prueba local).
+
+### La sesión que se caía en preparar productos
+
+No era caducidad: producción no define `JWT_EXPIRES_IN`, así que el token dura
+las 24 h por omisión. Eran dos cosas que se suman en `apps/tienda`:
+
+1. El token se leía **una sola vez**, al construir `HttpService`, y los
+   servicios son singletons de módulo (`export const storeService = new …`).
+   Una instancia creada antes de que existiera el token mandaba todas sus
+   peticiones sin credencial.
+2. Ante **cualquier** 401 la app borraba el token guardado y redirigía al
+   login, aunque la sesión estuviera vigente.
+
+Ahora el token se lee en cada petición, y un 401 de una petición que salió sin
+credencial se registra en consola pero ya no cierra la sesión.
+
+### Estado
+
+Todo en staging: API **release 60** (`c30076ca`), POS `POSDashboard.DHw1CZb8.js`,
+valuador `NuevaValuacion.wmKsV1nb.js`. Producción sigue en la release 73, con
+**18 artículos** capturados el 15 y 16 que necesitan la relimpieza (volver a
+correr la 052, que es idempotente).

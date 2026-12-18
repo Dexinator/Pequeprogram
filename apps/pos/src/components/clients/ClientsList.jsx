@@ -19,6 +19,7 @@ export default function ClientsList() {
   const [filters, setFilters] = useState({
     search: '',
     with_credit: false,
+    with_notes: false,
     sort_by: 'name',
     sort_dir: 'asc',
     page: 1,
@@ -119,12 +120,22 @@ export default function ClientsList() {
             />
             <span className="text-sm text-gray-700">Solo con crédito a favor</span>
           </label>
+          <label className="flex items-center space-x-2 pb-2">
+            <input
+              type="checkbox"
+              checked={filters.with_notes}
+              onChange={(e) => set('with_notes', e.target.checked)}
+              className="w-4 h-4 text-pink-600 rounded"
+            />
+            <span className="text-sm text-gray-700">Solo con notas</span>
+          </label>
         </div>
 
         <div className="mt-4 pt-4 border-t flex flex-wrap items-baseline gap-x-6 gap-y-1">
           <p className="text-sm text-gray-600">
             {pagination.total} {pagination.total === 1 ? 'cliente' : 'clientes'}
             {filters.with_credit ? ' con crédito a favor' : ''}
+            {filters.with_notes ? (filters.with_credit ? ' y con notas' : ' con notas') : ''}
             {filters.search ? ' en la búsqueda' : ''}
           </p>
           <p className="text-sm text-gray-600">
