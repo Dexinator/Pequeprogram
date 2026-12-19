@@ -4307,3 +4307,21 @@ Con autorización explícita se subió todo a producción, y **todo quedó publi
 
 **Consecuencia:** el aviso que se le mandó a Pablo pidiendo no usar la captura masiva era **innecesario**, porque el arreglo ya estaba vivo. Hay que desdecirlo.
 
+
+### 19 de diciembre de 2026 — La pantalla atorada de gestión de productos, y adiós a Satélite
+
+Pablo reportó que en *gestión de productos* ponía un filtro y después "ya no me dejó volver a ver los demás productos, tuve que cerrar y volver a entrar". No era el API: se probaron los ocho filtros del endpoint `/api/store/products/management` (destacados, sin destacar, las dos ubicaciones, los cuatro ordenamientos y una búsqueda con acento) y todos responden 200.
+
+**Tres causas, todas en `apps/tienda/src/components/ProductManagement.jsx`:**
+
+1. **El fallo silencioso.** `loadProducts` capturaba el error, lo escribía en consola y no tocaba la pantalla: la lista anterior se quedaba puesta. Un 401 —el mismo que Pablo veía— dejaba la vista congelada, así que cambiar el filtro "no hacía nada" y la única salida era recargar. Ahora hay estado `errorCarga`, se ve en pantalla y trae botón *Reintentar*.
+2. **La carrera del buscador.** Cada tecla disparaba una petición (el `useEffect` depende del objeto `filters` completo) y las respuestas llegaban desordenadas, pisando la lista buena con resultados viejos. Ahora el texto vive en `textoBusqueda`, pasa a `filters` con 400 ms de retardo, y un contador (`peticionEnCurso`, un `useRef`) descarta toda respuesta que llegue después de una más nueva.
+3. **El callejón sin salida.** Sin resultados no había forma visible de deshacer el filtro. Ahora aparece *Ver todos los productos*, y *Quitar todos los filtros* siempre que haya alguno puesto.
+
+**Satélite fuera.** Todo el inventario está en Polanco (715 productos publicados, 810 renglones de inventario; `Satélite` no existe en la base). La opción estaba escrita a mano en 8 pantallas y elegirla daba cero siempre. Pablo pidió quitarla ("la podríamos quitar por el momento") y se quitó de los 7 filtros; con autorización de Jorge se quitó también del campo de captura de `NewPurchase`, para que nadie pueda registrar mercancía en una tienda que no existe. Si Satélite abre, se vuelve a poner en los 8 sitios.
+
+**Verificación, ya con el método correcto.** Se mide el paquete *antes* de subir y se compara después, buscando una cadena que el usuario ve:
+- Gestión de productos: `ProductManagement.7F7Fiqlg.js` (sin el botón) → `CzeEVBb5.js` (con "Quitar todos los filtros"). Vivo en producción.
+- Satélite: medidos antes `POSDashboard.BNeX_m0J.js` (2 apariciones), `ProductManagement.CzeEVBb5.js`, `ProductPreparation.D7jzgFS1.js` y `ConsignmentsList.CcOyoa1I.js` (1 cada uno); se espera 0 en los cuatro.
+
+Esta entrega no toca el API ni la base: producción sigue en la **release 74**.
