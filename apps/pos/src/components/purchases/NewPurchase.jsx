@@ -160,7 +160,6 @@ export default function NewPurchase({ onSuccess, onCancel }) {
               className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-500 focus:border-pink-500"
             >
               <option value="Polanco">Polanco</option>
-              <option value="Satélite">Satélite</option>
               <option value="Roma">Roma</option>
             </select>
           </div>
