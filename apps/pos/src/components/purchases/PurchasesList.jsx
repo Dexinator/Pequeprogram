@@ -185,7 +185,6 @@ export default function PurchasesList({ refreshTrigger }) {
             >
               <option value="">Todas las ubicaciones</option>
               <option value="Polanco">Polanco</option>
-              <option value="Satélite">Satélite</option>
               <option value="Roma">Roma</option>
             </select>
           </div>

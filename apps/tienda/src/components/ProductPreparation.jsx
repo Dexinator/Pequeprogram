@@ -627,7 +627,6 @@ const ProductPreparationContent = () => {
           >
             <option value="">Todas las ubicaciones</option>
             <option value="Polanco">Polanco</option>
-            <option value="Satélite">Satélite</option>
           </select>
 
           {/* Filtro de categoría */}
