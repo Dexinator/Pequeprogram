@@ -230,7 +230,6 @@ const ProductFilters = ({
         >
           <option value="">Todas las tiendas</option>
           <option value="Polanco">Polanco</option>
-          <option value="Satélite">Satélite</option>
         </select>
       </div>
       
