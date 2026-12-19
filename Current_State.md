@@ -4284,3 +4284,26 @@ Todo en staging: API **release 60** (`c30076ca`), POS `POSDashboard.DHw1CZb8.js`
 valuador `NuevaValuacion.wmKsV1nb.js`. Producción sigue en la release 73, con
 **18 artículos** capturados el 15 y 16 que necesitan la relimpieza (volver a
 correr la 052, que es idempotente).
+
+### 18 de diciembre de 2026 (tarde) — Todo quedó en producción, y dos errores míos de verificación
+
+Con autorización explícita se subió todo a producción, y **todo quedó publicado**: API, base de datos y los cuatro frontales.
+
+- Relimpieza de tallas: se volvieron a correr las migraciones 051 y 052 contra producción, con respaldo previo en `respaldo_054` (2 922 renglones de ropa). La 051 no encontró nada; la 052 corrigió **9 de calzado y 19 de ropa**. Producción quedó en **36 tallas distintas, ninguna fuera de `clothing_sizes`**.
+- API en Heroku: **release 74** (`c30076ca`), `/api/health` con `database:"ok"`.
+- Vercel: los cuatro proyectos (`pequeprogram-admin`, `-tienda`, `-valuador`, `-pos`, todos bajo la cuenta *Jordi's projects*, dominios `*-unified.vercel.app`) se publicaron solos desde el commit de merge `06184b7`, en menos de un minuto tras el push. El despliegue automático funciona como siempre.
+
+**Dos errores de verificación, documentados para no repetirlos:**
+
+1. **Nunca tomé el hash "antes".** Vi que el paquete del valuador se llamaba `NuevaValuacion.DanJ86ZV.js` *después* del despliegue y concluí que "no había cambiado" — pero nunca registré cómo se llamaba antes. El despliegue ya había terminado cuando hice la primera comprobación. **Comparar contra una base que nunca se midió no es comparar.**
+2. **Busqué cadenas que el minificador no deja.** En el valuador busqué el texto `u001f`, pero el minificador emite el **byte 0x1F crudo**, no la secuencia de escape; una compilación limpia local tampoco contiene ese texto, así que la búsqueda daba cero incluso con el código correcto. En la tienda busqué un texto de `http.service.ts` dentro del paquete `ProductPreparation`, pero ese servicio se empaqueta en **`AuthContext`**: chunk equivocado.
+
+**Verificación correcta, ya hecha:**
+- Valuador: `NuevaValuacion.DanJ86ZV.js` de producción contiene **el byte 0x1F**, no contiene `.split("-")`, y pesa exactamente lo mismo (82 019 bytes) que una compilación limpia local del mismo código.
+- Tienda: `AuthContext.DitHWYN_.js` de `www.entrepeques.mx` contiene el mensaje del guardia nuevo del 401.
+- POS: `POSDashboard.BNeX_m0J.js` contiene "Solo con notas".
+
+**Cómo verificar de ahora en adelante:** buscar una **cadena de interfaz** que el usuario ve (sobrevive a la minificación), o los **bytes** del dato, nunca un comentario ni una secuencia de escape; y en el chunk correcto, que no siempre es el de la página. Si hay duda, compilar limpio en local y comparar tamaño y contenido con el de producción.
+
+**Consecuencia:** el aviso que se le mandó a Pablo pidiendo no usar la captura masiva era **innecesario**, porque el arreglo ya estaba vivo. Hay que desdecirlo.
+

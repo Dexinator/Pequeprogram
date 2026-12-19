@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { storeService } from '../services/store.service';
 import { productsService } from '../services/products.service';
 import ProductEditModal from './ProductEditModal';
@@ -117,6 +117,17 @@ const ProductManagementContent = () => {
     total: 0,
     totalPages: 0
   });
+  // El cuadro de búsqueda se escribe aquí y pasa a `filters` con retardo: sin
+  // esto, cada tecla lanzaba una petición y la lista parpadeaba con resultados
+  // de búsquedas viejas.
+  const [textoBusqueda, setTextoBusqueda] = useState('');
+  // Un fallo de red o un 401 dejaba la lista anterior en pantalla sin avisar,
+  // así que parecía que el filtro "no hacía nada" o que ya no se podía volver
+  // a ver el resto. Ahora el fallo se ve y se puede reintentar.
+  const [errorCarga, setErrorCarga] = useState(null);
+  // Cada carga lleva número: si llega la respuesta de una petición vieja
+  // después de una nueva, se descarta en vez de pisar la lista buena.
+  const peticionEnCurso = useRef(0);
   const [categories, setCategories] = useState([]);
   const [subcategories, setSubcategories] = useState([]);
 
@@ -130,6 +141,14 @@ const ProductManagementContent = () => {
   }, [filters]);
 
   useEffect(() => {
+    if (textoBusqueda === filters.search) return;
+    const temporizador = setTimeout(() => {
+      setFilters(anteriores => ({ ...anteriores, search: textoBusqueda, page: 1 }));
+    }, 400);
+    return () => clearTimeout(temporizador);
+  }, [textoBusqueda]);
+
+  useEffect(() => {
     if (filters.category_id) {
       loadSubcategories(parseInt(filters.category_id));
     } else {
@@ -138,8 +157,10 @@ const ProductManagementContent = () => {
   }, [filters.category_id]);
 
   const loadProducts = async () => {
+    const miNumero = ++peticionEnCurso.current;
     try {
       setLoading(true);
+      setErrorCarga(null);
       const filterParams = {};
 
       Object.keys(filters).forEach(key => {
@@ -153,13 +174,29 @@ const ProductManagementContent = () => {
       });
 
       const response = await storeService.getPublishedProducts(filterParams);
-      setProducts(response.products);
-      setPagination(response.pagination);
+      if (miNumero !== peticionEnCurso.current) return; // llegó tarde: no pisar
+      setProducts(response?.products || []);
+      setPagination(response?.pagination || { total: 0, totalPages: 0 });
     } catch (error) {
+      if (miNumero !== peticionEnCurso.current) return;
       console.error('Error al cargar productos:', error);
+      setErrorCarga(error?.message || 'No se pudieron cargar los productos.');
     } finally {
-      setLoading(false);
+      if (miNumero === peticionEnCurso.current) setLoading(false);
     }
+  };
+
+  const hayFiltrosActivos = Boolean(
+    filters.search || filters.category_id || filters.subcategory_id ||
+    filters.featured || filters.location || filters.sort
+  );
+
+  const limpiarFiltros = () => {
+    setTextoBusqueda('');
+    setFilters({
+      page: 1, limit: 12, search: '', category_id: '',
+      subcategory_id: '', featured: '', location: '', sort: ''
+    });
   };
 
   const loadStats = async () => {
@@ -273,8 +310,8 @@ const ProductManagementContent = () => {
               <input
                 type="text"
                 placeholder="Buscar por nombre, marca, SKU..."
-                value={filters.search}
-                onChange={(e) => setFilters({ ...filters, search: e.target.value, page: 1 })}
+                value={textoBusqueda}
+                onChange={(e) => setTextoBusqueda(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-brand-rosa bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"
               />
             </div>
@@ -342,6 +379,20 @@ const ProductManagementContent = () => {
             </select>
           </div>
 
+          {hayFiltrosActivos && (
+            <div className="mt-4 flex items-center gap-3">
+              <button
+                onClick={limpiarFiltros}
+                className="px-3 py-1.5 text-sm rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600"
+              >
+                ✕ Quitar todos los filtros
+              </button>
+              <span className="text-sm text-gray-500 dark:text-gray-400">
+                Estás viendo una lista filtrada.
+              </span>
+            </div>
+          )}
+
           {/* Selección masiva */}
           {products.length > 0 && (
             <div className="mt-4 pt-4 border-t border-gray-200 dark:border-gray-700">
@@ -365,9 +416,40 @@ const ProductManagementContent = () => {
           <div className="flex justify-center py-12">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-rosa"></div>
           </div>
+        ) : errorCarga ? (
+          <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-8 text-center">
+            <p className="text-red-700 dark:text-red-300 font-medium mb-2">
+              No se pudo cargar la lista de productos
+            </p>
+            <p className="text-sm text-red-600 dark:text-red-400 mb-4">{errorCarga}</p>
+            <div className="flex justify-center gap-3">
+              <button
+                onClick={loadProducts}
+                className="px-4 py-2 rounded-lg bg-brand-rosa text-white hover:opacity-90"
+              >
+                Reintentar
+              </button>
+              {hayFiltrosActivos && (
+                <button
+                  onClick={limpiarFiltros}
+                  className="px-4 py-2 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600"
+                >
+                  Quitar los filtros
+                </button>
+              )}
+            </div>
+          </div>
         ) : products.length === 0 ? (
           <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-8 text-center text-gray-500 dark:text-gray-400">
-            No se encontraron productos publicados
+            <p className="mb-4">No se encontraron productos publicados</p>
+            {hayFiltrosActivos && (
+              <button
+                onClick={limpiarFiltros}
+                className="px-4 py-2 rounded-lg bg-brand-rosa text-white hover:opacity-90"
+              >
+                Ver todos los productos
+              </button>
+            )}
           </div>
         ) : (
           <>
